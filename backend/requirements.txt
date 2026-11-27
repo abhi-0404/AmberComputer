@@ -1,0 +1,21 @@
+# Web framework + server
+fastapi>=0.115
+uvicorn[standard]>=0.32
+python-multipart>=0.0.12      # file uploads (multipart/form-data)
+
+# Database
+sqlalchemy>=2.0.36
+
+# Configuration (reads .env files)
+pydantic-settings>=2.6
+
+# Document processing
+pymupdf>=1.24                 # PDF text extraction + generating demo PDFs
+python-docx>=1.1              # Word .docx
+openpyxl>=3.1                 # Excel .xlsx
+
+# Calling AI providers (Gemini / OpenAI / Anthropic) over HTTPS
+httpx>=0.27
+
+# Validates email addresses in the Settings profile
+email-validator>=2.1
