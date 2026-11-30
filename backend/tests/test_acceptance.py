@@ -224,4 +224,3 @@ def test_15_final_report_has_supporting_evidence(client):
                     "## Missing information", "## Evidence"):
         assert section in report
     assert "Spec_26-23-00_LV_Switchgear.pdf" in report
-    assert "demo data" in report.lower()  # sample data is labelled

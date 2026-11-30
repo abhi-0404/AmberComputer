@@ -13,21 +13,13 @@ from app.models import ProjectDocument, ScheduleActivity, Submittal, Vendor
 from app.services.documents import UPLOAD_DIR, extract
 
 DEMO_DIR = UPLOAD_DIR / "demo"
-BANNER = "DEMO DATA - PROJECT ALPHA (sample document, not a real project)"
 
 
 def _pdf(path: Path, title: str, body: str) -> None:
-    import pymupdf
+    from app.services.pdf_writer import text_pdf
 
-    doc = pymupdf.open()
-    page = doc.new_page()  # A4-ish default (595 x 842 pt)
-    page.insert_text((50, 40), BANNER, fontsize=7, color=(0.5, 0.5, 0.5))
-    page.insert_textbox(pymupdf.Rect(50, 60, 545, 110), title, fontsize=15, fontname="helv")
-    # paragraphs separated by blank lines; each paragraph wraps inside the box
-    page.insert_textbox(pymupdf.Rect(50, 115, 545, 800), body.replace(". ", ".\n"), fontsize=10.5, fontname="helv",
-                        lineheight=1.4)
-    doc.save(path)
-    doc.close()
+    # title, then the body with one sentence per line (easier to read)
+    path.write_bytes(text_pdf([(title, 15), (body.replace(". ", ".\n"), 10.5)]))
 
 
 def _xlsx(path: Path, sheet: str, header: list[str], rows: list[list]) -> None:
@@ -37,15 +29,14 @@ def _xlsx(path: Path, sheet: str, header: list[str], rows: list[list]) -> None:
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = sheet
-    ws.append([BANNER])
     ws.append(header)
-    for c in ws[2]:
+    for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF")
         c.fill = PatternFill("solid", fgColor="F59E0B")
     for r in rows:
         ws.append(r)
     for col in ws.columns:  # rough auto-width
-        ws.column_dimensions[col[1].column_letter].width = min(48, max(10, *(len(str(c.value or "")) for c in col[1:])))
+        ws.column_dimensions[col[0].column_letter].width = min(48, max(10, *(len(str(c.value or "")) for c in col)))
     wb.save(path)
 
 
@@ -53,7 +44,6 @@ def _docx(path: Path, title: str, paragraphs: list[str], table: list[list[str]])
     import docx
 
     d = docx.Document()
-    d.add_paragraph(BANNER).runs[0].italic = True
     d.add_heading(title, level=1)
     for p in paragraphs:
         d.add_paragraph(p)

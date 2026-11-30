@@ -16,7 +16,7 @@ def build_final_report(db: Session, job: Job) -> SpecialistResult:
     recs, missing, assumptions, conflicts, evidence = [], [], [], [], []
     lines = [
         f"# {job.title}",
-        f"_Project: {job.project.name}{' (demo data)' if job.project.is_demo else ''} · "
+        f"_Project: {job.project.name} · "
         f"Report prepared {datetime.now(timezone.utc):%d %b %Y %H:%M} UTC_",
         "",
         "## Your instruction",

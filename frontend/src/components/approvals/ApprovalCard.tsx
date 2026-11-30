@@ -5,7 +5,7 @@ import { api } from "../../api/client";
 import type { Approval } from "../../api/types";
 import { formatDateTime, timeAgo } from "../../lib/format";
 import { EvidenceList } from "../jobs/StepList";
-import { Badge, DemoBadge } from "../ui/Badge";
+import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 
@@ -87,7 +87,6 @@ export function ApprovalCard({ a, onDecided }: { a: Approval; onDecided: () => v
             {a.is_irreversible
               ? <Badge tone="err"><AlertTriangle size={11} /> Cannot be undone</Badge>
               : <Badge tone="neutral">Reversible</Badge>}
-            {a.is_demo && <DemoBadge />}
           </div>
           <p className="mt-1 text-sm text-muted">{a.description}</p>
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">

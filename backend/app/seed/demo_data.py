@@ -1,6 +1,6 @@
 """PROJECT ALPHA - demonstration data.
 
-Every record here has is_demo=True so the UI can label it "Demo data".
+Every record here has is_demo=True (used e.g. to protect demo documents from deletion).
 Dates are relative to the day the database is first created, so "overdue"
 items are always overdue and "upcoming" items are always in the future.
 """

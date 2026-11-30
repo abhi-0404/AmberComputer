@@ -7,7 +7,7 @@ import { JobActions } from "../components/jobs/JobActions";
 import { SpecialistActivity } from "../components/jobs/SpecialistActivity";
 import { StepIcon } from "../components/jobs/StepIcon";
 import { StepList } from "../components/jobs/StepList";
-import { DemoBadge, StatusBadge } from "../components/ui/Badge";
+import { StatusBadge } from "../components/ui/Badge";
 import { buttonClass } from "../components/ui/Button";
 import { Card, CardHeader } from "../components/ui/Card";
 import { Markdown } from "../components/ui/Markdown";
@@ -43,7 +43,6 @@ export default function JobWorkspacePage() {
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold">{job.title}</h1>
               <StatusBadge status={job.status} />
-              {job.is_demo && <DemoBadge />}
             </div>
             <p className="mt-1 text-xs text-muted">
               {job.project_name} · Created {formatDateTime(job.created_at)} · Updated {timeAgo(job.updated_at)}

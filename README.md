@@ -1,4 +1,4 @@
-# Amber Computer
+﻿# Amber Computer
 
 **Your AI Construction Project Engineer.**
 
@@ -12,7 +12,7 @@ Amber Computer takes construction jobs in plain English, such as *"Find all subm
 | Frontend | React 19, Vite, TypeScript, Tailwind CSS v4, Lucide icons, React Router |
 | Backend | Python 3.12+, FastAPI, SQLAlchemy 2, SQLite |
 | AI | Gemini / OpenAI / Anthropic behind one interface (httpx) + deterministic **demo mode** fallback |
-| Documents | PyMuPDF (PDF), python-docx (Word), openpyxl (Excel), csv, text |
+| Documents | pypdf (PDF), python-docx (Word), openpyxl (Excel), csv, text |
 
 ## Project structure
 ```
@@ -110,7 +110,7 @@ Keys stay on the server: they are never stored in the database or sent to the br
 33 tests (one per acceptance criterion plus unit tests) run against a temporary database, so your demo data is never touched. The first time, install the test tool: `backend\.venv\Scripts\python -m pip install -r backend\requirements-dev.txt`.
 
 ## Demo data
-All PROJECT ALPHA records (5 vendors, 10 submittals, 5 purchase orders, 6 deliveries, 12 schedule activities, 2 switchgear quotations and a mock mailbox) are marked `is_demo` and labelled **Demo data** in the UI. Dates are relative to the day the database is created, so overdue items stay overdue.
+All PROJECT ALPHA records (5 vendors, 10 submittals, 5 purchase orders, 6 deliveries, 12 schedule activities, 2 switchgear quotations and a mock mailbox) are marked `is_demo` in the database. Dates are relative to the day the database is created, so overdue items stay overdue.
 
 ## Roadmap
 | Phase | Scope | Status |

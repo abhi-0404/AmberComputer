@@ -12,12 +12,8 @@ def _upload(client, name: str, data: bytes):
 
 
 def _pdf_bytes(text: str) -> bytes:
-    import pymupdf
-    d = pymupdf.open()
-    d.new_page().insert_text((50, 80), text)
-    out = d.tobytes()
-    d.close()
-    return out
+    from app.services.pdf_writer import text_pdf
+    return text_pdf([(text, 11)])
 
 
 def test_every_supported_format_is_parsed(client):
@@ -50,9 +46,10 @@ def test_bad_files_are_refused_clearly(client, name, data, message):
 
 
 def test_password_protected_pdf(client):
-    import pymupdf
-    d = pymupdf.open(); d.new_page().insert_text((50, 80), "secret")
-    data = d.tobytes(encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="pw", owner_pw="pw"); d.close()
+    from pypdf import PdfWriter
+    w = PdfWriter(); w.add_blank_page(595, 842)
+    w.encrypt(user_password="pw", owner_password="pw", algorithm="RC4-128")
+    buf = io.BytesIO(); w.write(buf); data = buf.getvalue()
     assert "password" in _upload(client, "locked.pdf", data).json()["detail"]
 
 

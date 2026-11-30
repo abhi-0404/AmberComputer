@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.models import AppSetting
 
 PROVIDERS = ("demo", "gemini", "openai", "anthropic")
-DEFAULT_MODELS = {"demo": "rules", "gemini": "gemini-2.5-flash", "openai": "gpt-4.1-mini",
+DEFAULT_MODELS = {"demo": "rules", "gemini": "gemini-flash-latest", "openai": "gpt-4.1-mini",
                   "anthropic": "claude-sonnet-5-5"}
 
 DEFAULTS: dict[str, dict] = {

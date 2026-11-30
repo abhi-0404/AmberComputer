@@ -243,3 +243,24 @@ Amber Computer is a full-stack AI agent application:
 3. **Frontend tests** with Vitest and Playwright.
 4. **Deployment**: Docker, a production server (e.g. gunicorn + uvicorn workers), and PostgreSQL instead of SQLite.
 5. **Real integrations**: an email API (e.g. Microsoft Graph or Gmail) replacing the mock mailbox.
+
+---
+
+## Maintenance (2026-11-30): "Demo data" labels removed, PDF library switched
+
+### What changed
+- Removed the "Demo data" badge from every screen, the "(demo data)" note in final reports, and the banner line in generated demo files. Sample records, the demo reset, Demo controls and "Simulated" labels are unchanged.
+- **Replaced PyMuPDF with pypdf** for reading PDFs, plus a small pure-Python PDF writer (`services/pdf_writer.py`) for the demo PDFs.
+
+### Problem & solution
+- **Windows Smart App Control started blocking PyMuPDF's DLL** (`DLL load failed … An Application Control policy has blocked this file`). Earlier this was a one-time check that cleared on retry; this time it persisted, even after reinstalling. The demo reset failed, 30 of 33 tests errored, and PDF upload stopped working.
+- *Fix:* use libraries with **no compiled files** (pypdf has 0 `.pyd` files), so there's nothing for Smart App Control to block. PyMuPDF was uninstalled to prove nothing still depends on it. All 33 tests pass, and the switchgear spec still yields all 8 requirements.
+- *Why not turn Smart App Control off?* On Windows 11 it can't be turned back on without reinstalling Windows. Changing our code was the safer fix.
+
+### Key concepts
+| Concept | One-line explanation | Where to see it |
+|---|---|---|
+| Compiled vs pure-Python packages | Compiled packages ship DLLs (`.pyd`) that OS security can block; pure-Python ones can't be blocked that way. | `pypdf` vs PyMuPDF |
+| PDF structure | Numbered objects + an xref table of byte offsets + a trailer. | `pdf_writer.py` |
+| String escaping | `(`, `)` and `\` must be escaped inside PDF strings. | `_escape()` |
+| Swappable adapters | Only `_pdf()` changed; every caller kept working. | `services/documents.py` |

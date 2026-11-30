@@ -24,7 +24,7 @@ Last run: **33 passed** (15 acceptance + 18 unit tests).
 | 12 | Failed tools can be retried safely | The 2nd email send fails on purpose → retried → the 1st email is **not** re-sent | `test_12_failed_tools_are_retried_safely_without_repeating_sends` |
 | 13 | Restarting does not erase unfinished jobs | Simulated crash mid-step → startup recovery finishes the job; finished steps aren't redone | `test_13_restart_recovers_unfinished_job_without_repeating_work` |
 | 14 | Completed actions are not repeated after recovery | Crash during the "send" step → recovery → mailbox still has exactly one email per vendor | `test_14_completed_sends_are_not_repeated_after_recovery` |
-| 15 | A final report can be generated with supporting evidence | Report has instruction, results, conflicts, recommendations, missing info and an evidence list naming the source files; demo data is labelled | `test_15_final_report_has_supporting_evidence` |
+| 15 | A final report can be generated with supporting evidence | Report has instruction, results, conflicts, recommendations, missing info and an evidence list naming the source files | `test_15_final_report_has_supporting_evidence` |
 | 16 | The application works on mobile and desktop | All 11 screens checked at 1366 px and 375 px: no sideways overflow, no crashes, phone menu opens and closes | Browser sweep (Phase 5) |
 
 ## Are the tests trustworthy? (mutation check)

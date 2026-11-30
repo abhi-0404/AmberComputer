@@ -12,6 +12,7 @@ Reliability: if no key is configured, or a call fails, callers fall back to the
 deterministic demo logic - and record that they did.
 """
 import json
+import time
 import logging
 import re
 from abc import ABC, abstractmethod
@@ -23,6 +24,7 @@ from app.config import get_settings
 
 log = logging.getLogger("amber.ai")
 TIMEOUT = httpx.Timeout(45.0, connect=10.0)
+RETRIES, RETRY_WAIT = 2, 2.0  # retry "busy" answers twice, waiting 2 s then 4 s
 
 
 class ProviderError(RuntimeError):
@@ -49,10 +51,17 @@ class LLMProvider(ABC):
         return parse_json(text)
 
     def _post(self, url: str, headers: dict, body: dict) -> dict:
-        try:
-            r = httpx.post(url, headers=headers, json=body, timeout=TIMEOUT)
-        except httpx.HTTPError as e:
-            raise ProviderError(f"{self.name}: network error ({type(e).__name__})") from e
+        # 429 = "slow down", 503 = "busy right now": both are usually temporary,
+        # so wait a moment and try again before giving up (then Amber uses its rules).
+        for attempt in range(1, RETRIES + 2):
+            try:
+                r = httpx.post(url, headers=headers, json=body, timeout=TIMEOUT)
+            except httpx.HTTPError as e:
+                raise ProviderError(f"{self.name}: network error ({type(e).__name__})") from e
+            if r.status_code not in (429, 503) or attempt > RETRIES:
+                break
+            log.info("%s busy (HTTP %s) - retrying in %ss", self.name, r.status_code, RETRY_WAIT * attempt)
+            time.sleep(RETRY_WAIT * attempt)
         if r.status_code >= 400:
             # Show the provider's message, never our request headers
             try:

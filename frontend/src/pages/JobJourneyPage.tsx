@@ -7,7 +7,7 @@ import { JobActions } from "../components/jobs/JobActions";
 import { StepIcon } from "../components/jobs/StepIcon";
 import { SimulationPanel } from "../components/journey/SimulationPanel";
 import { Timeline } from "../components/journey/Timeline";
-import { DemoBadge, StatusBadge } from "../components/ui/Badge";
+import { StatusBadge } from "../components/ui/Badge";
 import { buttonClass } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { ProgressBar } from "../components/ui/ProgressBar";
@@ -106,7 +106,6 @@ export default function JobJourneyPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-lg font-semibold">{j.job.title}</h2>
                   <StatusBadge status={j.job.status} />
-                  {j.job.is_demo && <DemoBadge />}
                 </div>
                 <p className="mt-1 text-xs text-muted">{j.job.project_name} · Started {formatDateTime(j.job.created_at)}</p>
               </div>

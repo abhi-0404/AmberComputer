@@ -1,12 +1,11 @@
 import { Menu } from "lucide-react";
 import { useProject } from "../../context/ProjectContext";
 import { LogoMark } from "../brand/Logo";
-import { DemoBadge } from "../ui/Badge";
 import GlobalSearch from "./GlobalSearch";
 import NotificationBell from "./NotificationBell";
 
 export default function Topbar({ onMenu }: { onMenu: () => void }) {
-  const { projects, project, setProjectId, health } = useProject();
+  const { projects, project, setProjectId } = useProject();
 
   return (
     <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-bg/90 px-4 backdrop-blur sm:px-6">
@@ -38,11 +37,6 @@ export default function Topbar({ onMenu }: { onMenu: () => void }) {
       <GlobalSearch />
 
       <div className="ml-auto flex items-center gap-3 md:ml-0">
-        {health?.demo_mode && (
-          <span className="hidden sm:inline">
-            <DemoBadge />
-          </span>
-        )}
         <NotificationBell />
         <div className="grid h-8 w-8 place-items-center rounded-full bg-ai/20 text-xs font-semibold text-ai" title="Demo user">
           AM

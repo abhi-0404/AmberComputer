@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import { formatDateTime } from "../../lib/format";
 import { useApi } from "../../lib/useApi";
-import { Badge, DemoBadge } from "../ui/Badge";
+import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Modal } from "../ui/Modal";
 import { ErrorState, LoadingState } from "../ui/States";
@@ -52,7 +52,6 @@ export function DocumentPreview({ id, highlight, onClose, onDeleted }: {
             <Badge tone="neutral">{formatLabel(d.file_format)}</Badge>
             <Badge tone="neutral">{d.doc_type}</Badge>
             {d.source === "job_attachment" && <Badge tone="ai">Job attachment</Badge>}
-            {d.is_demo && <DemoBadge />}
             <span>{d.filename} · {formatBytes(d.size_bytes)} · added {formatDateTime(d.uploaded_at)}</span>
           </div>
           {shape && <p className="text-xs text-muted">Amber extracted: {shape}{m?.truncated && " (truncated for search)"}</p>}

@@ -2,7 +2,7 @@ import { CalendarDays, FolderKanban } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { JobListItem } from "../../api/types";
 import { formatDate, timeAgo } from "../../lib/format";
-import { DemoBadge, StatusBadge } from "../ui/Badge";
+import { StatusBadge } from "../ui/Badge";
 import { buttonClass } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { ProgressBar } from "../ui/ProgressBar";
@@ -21,7 +21,6 @@ export function JobCard({ job, onChanged }: { job: JobListItem; onChanged: () =>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
             <span className="inline-flex items-center gap-1"><FolderKanban size={13} />{job.project_name}</span>
             <span className="inline-flex items-center gap-1"><CalendarDays size={13} />Created {formatDate(job.created_at)}</span>
-            {job.is_demo && <DemoBadge />}
           </div>
         </div>
         <StatusBadge status={job.status} />

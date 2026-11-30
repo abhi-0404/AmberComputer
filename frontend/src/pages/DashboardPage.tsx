@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { Alert } from "../api/types";
-import { Badge, DemoBadge, StatusBadge } from "../components/ui/Badge";
+import { Badge, StatusBadge } from "../components/ui/Badge";
 import { JobComposer } from "../components/jobs/JobComposer";
 import { Button, buttonClass } from "../components/ui/Button";
 import { Card, CardHeader } from "../components/ui/Card";
@@ -50,7 +50,6 @@ export default function DashboardPage() {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-semibold sm:text-2xl">Welcome back</h1>
-            {project.is_demo && <DemoBadge />}
           </div>
           <p className="mt-1 text-sm text-muted">
             <span className="text-ink">{project.name}</span> · {project.location}

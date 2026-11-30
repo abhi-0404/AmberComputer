@@ -9,6 +9,7 @@ callers never need to know how a PDF differs from a spreadsheet.
 """
 import csv
 import io
+import logging
 import re
 import uuid
 from pathlib import Path
@@ -16,6 +17,9 @@ from pathlib import Path
 from app.config import DATA_DIR
 
 UPLOAD_DIR = DATA_DIR / "uploads"
+# pypdf logs a warning for every broken file it sees; we already turn those into
+# a friendly DocumentError, so keep the server log clean.
+logging.getLogger("pypdf").setLevel(logging.ERROR)
 ALLOWED = {"pdf", "docx", "xlsx", "csv", "txt"}
 MAX_BYTES = 20 * 1024 * 1024  # 20 MB
 MAX_TEXT = 400_000  # characters kept for search (very large files are truncated, and we say so)
@@ -53,15 +57,21 @@ def save_upload(project_id: str, filename: str, data: bytes) -> Path:
 
 # ---------------------------------------------------------------- readers
 def _pdf(path: Path) -> tuple[str, dict]:
-    import pymupdf
+    # pypdf is pure Python - no DLL for Windows Smart App Control to block.
+    from pypdf import PdfReader
 
     try:
-        # Open from BYTES, not the path: if opening fails, no file handle is left
-        # behind (on Windows an open handle stops us deleting the bad file).
-        with pymupdf.open(stream=path.read_bytes(), filetype="pdf") as doc:
-            if doc.needs_pass:
+        # Read from BYTES, not the path: no file handle is left open if reading
+        # fails (on Windows an open handle stops us deleting the bad file).
+        reader = PdfReader(io.BytesIO(path.read_bytes()))
+        if reader.is_encrypted:
+            try:
+                unlocked = reader.decrypt("")  # some PDFs are "encrypted" with an empty password
+            except Exception:  # noqa: BLE001 - e.g. an encryption type we can't open
+                unlocked = 0
+            if not unlocked:
                 raise DocumentError("This PDF is password-protected. Remove the password and upload it again.")
-            pages = [p.get_text() for p in doc]
+        pages = [page.extract_text() or "" for page in reader.pages]
     except DocumentError:
         raise
     except Exception as e:  # noqa: BLE001 - corrupt PDFs; never echo internal paths to the user

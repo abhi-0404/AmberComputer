@@ -6,7 +6,7 @@ import { DocumentBrowser } from "../components/documents/DocumentBrowser";
 import { DocumentPreview } from "../components/documents/DocumentPreview";
 import { ProjectForm } from "../components/projects/ProjectForm";
 import { ProcurementTables, ScheduleTable, SubmittalsTable, VendorsTable } from "../components/projects/RecordsTables";
-import { Badge, DemoBadge } from "../components/ui/Badge";
+import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { ErrorState, LoadingState } from "../components/ui/States";
@@ -65,7 +65,6 @@ export default function ProjectsPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-lg font-semibold">{p.name}</h2>
                   <Badge tone={STATUS_TONE[p.status as keyof typeof STATUS_TONE] ?? "neutral"}>{p.status.replace("_", " ")}</Badge>
-                  {p.is_demo && <DemoBadge />}
                 </div>
                 <p className="mt-1 max-w-3xl text-sm text-muted">{p.description || "No description yet."}</p>
                 <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">

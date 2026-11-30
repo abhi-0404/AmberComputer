@@ -1,4 +1,3 @@
-import { FlaskConical } from "lucide-react";
 import type { ReactNode } from "react";
 import { STATUS_LABEL } from "../../lib/format";
 
@@ -33,14 +32,4 @@ export function statusTone(status: string): Tone {
 
 export function StatusBadge({ status }: { status: string }) {
   return <Badge tone={statusTone(status)}>{STATUS_LABEL[status] ?? status}</Badge>;
-}
-
-export function DemoBadge() {
-  return (
-    <span title="This information is sample demo data, not a real project.">
-      <Badge tone="ai">
-        <FlaskConical size={12} /> Demo data
-      </Badge>
-    </span>
-  );
 }
