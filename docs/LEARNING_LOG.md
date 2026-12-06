@@ -264,3 +264,33 @@ Amber Computer is a full-stack AI agent application:
 | PDF structure | Numbered objects + an xref table of byte offsets + a trailer. | `pdf_writer.py` |
 | String escaping | `(`, `)` and `\` must be escaped inside PDF strings. | `_escape()` |
 | Swappable adapters | Only `_pdf()` changed; every caller kept working. | `services/documents.py` |
+
+---
+
+## Maintenance (2026-12-04): start-up scripts made robust
+
+### What went wrong
+- **Backend:** Windows Smart App Control blocked a compiled SQLAlchemy file (`_util_cy`), so the server crashed on start-up with a long traceback.
+- **Frontend:** it was fine, but with the backend down it printed a stack trace for every request (`ECONNREFUSED 127.0.0.1:8000`).
+
+### What changed
+- **Pure-Python SQLAlchemy** (the `py3-none-any` edition, same code without DLLs). The pre-start check re-applies it automatically if a reinstall ever brings back the compiled one.
+- **Plain `uvicorn`** instead of `uvicorn[standard]`: removed 4 optional compiled speed-ups (`httptools`, `watchfiles`, `websockets`, `PyYAML`). Uses `--http h11` and the pure-Python reloader, watching only `backend/app`.
+- **`backend/app/preflight.py`** runs before every backend start (about 2 s): installs missing packages, fixes SQLAlchemy, retries then explains blocked DLLs, explains a busy port 8000 (Amber already running vs another program, with its PID), and reports the AI setup without printing keys.
+- **`frontend/scripts/preflight.mjs`** runs before every frontend start: checks Node.js, installs packages if missing, detects "already running", and says whether the backend is up.
+- **Vite** shows **one** friendly line when the backend is down (instead of a stack trace per request), sends the page a clear 503 message, and never silently moves to another port (`strictPort`).
+- Both `.cmd` scripts do first-time setup themselves (Python environment, npm packages).
+
+### Bugs found while testing
+1. **The check took about 20 s.** It started a new Python per library. *Fix:* one probe process imports everything (a blocked DLL raises a catchable `ImportError`), so it now takes about 2 s.
+2. **"Already running" wasn't detected for the frontend.** Vite listens on `localhost` = IPv6 `::1`, but the check tested IPv4 `127.0.0.1`. *Fix:* check both addresses.
+3. **Vite logs proxy errors itself**, in addition to our handler. *Fix:* a custom logger drops only that one repetitive message.
+4. **TypeScript needed `@types/node`** to understand the proxy code in `vite.config.ts`.
+
+### Key concepts
+| Concept | One-line explanation |
+|---|---|
+| Preflight check | Verify the environment before starting, and turn cryptic failures into plain instructions. |
+| Process isolation for risky checks | Run imports in a child process so a failure can't take down the checker. |
+| IPv4 vs IPv6 `localhost` | `localhost` may mean `::1`, not `127.0.0.1`; check both. |
+| Idempotent start scripts | Safe to run again at any time: they detect "already running" instead of failing. |

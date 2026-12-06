@@ -1,6 +1,6 @@
 # Web framework + server
 fastapi>=0.115
-uvicorn[standard]>=0.32
+uvicorn>=0.32                 # plain uvicorn: no compiled extras for Windows to block
 python-multipart>=0.0.12      # file uploads (multipart/form-data)
 
 # Database
