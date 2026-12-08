@@ -37,6 +37,7 @@ export const STATUS_LABEL: Record<string, string> = {
   in_progress: "In progress",
   waiting_approval: "Waiting for approval",
   waiting_response: "Waiting for response",
+  waiting_input: "Waiting for your answer",
   paused: "Paused",
   failed: "Failed",
   blocked: "Blocked",
@@ -44,4 +45,4 @@ export const STATUS_LABEL: Record<string, string> = {
   upcoming: "Upcoming",
 };
 
-export const ACTIVE_STATUSES = ["planning", "in_progress", "waiting_approval", "waiting_response"];
+export const ACTIVE_STATUSES = ["planning", "in_progress", "waiting_approval", "waiting_response", "waiting_input"];

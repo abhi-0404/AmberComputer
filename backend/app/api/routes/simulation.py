@@ -1,4 +1,6 @@
 """Demo-mode controls for the simulated outside world. Disabled when DEMO_MODE=false."""
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -21,21 +23,6 @@ def demo_only() -> None:
         raise HTTPException(403, "Simulation controls are only available in demo mode")
 
 
-def _continue(db: Session, job_ids: list[str]) -> list[str]:
-    """Put jobs that were waiting for a reply back on the queue."""
-    resumed = []
-    for jid in job_ids:
-        job = db.get(Job, jid)
-        if job and job.status == "waiting_response":
-            job.status = "in_progress"
-            job.status_message = "New information arrived. Amber is checking it."
-            resumed.append(jid)
-    db.commit()
-    for jid in resumed:
-        worker.submit(jid)
-    return resumed
-
-
 @router.get("", dependencies=[Depends(demo_only)])
 def status(db: Session = Depends(get_db)) -> dict:
     waits = db.scalars(select(ExternalResponse).where(ExternalResponse.status == "waiting")).all()
@@ -51,16 +38,40 @@ def status(db: Session = Depends(get_db)) -> dict:
     }
 
 
+class WorldEvent(BaseModel):
+    kind: Literal["price_change", "approver_leave", "tool_outage"]
+    percent: float = Field(5, ge=-50, le=100)       # price_change
+    quotation_id: str | None = None                  # price_change (default: one about to be ordered)
+    days: int = Field(3, ge=1, le=30)                # approver_leave
+    tool: str = "send_email"                         # tool_outage
+    times: int = Field(1, ge=1, le=5)                # tool_outage
+
+
+@router.post("/events", dependencies=[Depends(demo_only)])
+def world_event(body: WorldEvent, db: Session = Depends(get_db)) -> dict:
+    """Make a surprise happen now (the same code the seeded chaos uses)."""
+    if body.kind == "tool_outage" and body.tool not in TOOLS:
+        raise HTTPException(404, f"Unknown tool '{body.tool}'")
+    happened = service.apply_event(db, body.model_dump())
+    db.commit()
+    return {"happened": happened}
+
+
+@router.get("/preview/{seed}", dependencies=[Depends(demo_only)])
+def preview_world(seed: int) -> dict:
+    """What a chaos seed would do, without running it."""
+    from app.simulation.events import preview
+
+    return preview(seed)
+
+
 class Advance(BaseModel):
     days: int = Field(1, ge=1, le=14)
 
 
 @router.post("/advance", dependencies=[Depends(demo_only)])
 def advance(body: Advance, db: Session = Depends(get_db)) -> dict:
-    happened, job_ids = service.advance(db, body.days)
-    log_activity(db, job_id=None, action=f"Simulation: advanced time by {body.days} day(s)", category="system",
-                 status="info", output_summary=" | ".join(happened), is_simulated=True)
-    return {"day": get_clock(db).day, "happened": happened, "resumed_jobs": _continue(db, job_ids)}
+    return service.advance_and_continue(db, body.days)
 
 
 @router.post("/responses/{ext_id}/reply", dependencies=[Depends(demo_only)])
@@ -71,7 +82,7 @@ def reply_now(ext_id: str, db: Session = Depends(get_db)) -> dict:
         raise HTTPException(404, str(e)) from e
     except ValueError as e:
         raise HTTPException(409, str(e)) from e
-    return {"happened": [summary], "resumed_jobs": _continue(db, [job_id])}
+    return {"happened": [summary], "resumed_jobs": service.continue_jobs(db, [job_id])}
 
 
 DEMO_JOBS = [

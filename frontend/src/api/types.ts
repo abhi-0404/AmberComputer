@@ -64,11 +64,28 @@ export interface Dashboard {
 
 // ---------------------------------------------------------------- Phase 2: jobs
 export type JobStatus =
-  | "planning" | "in_progress" | "waiting_approval" | "waiting_response" | "paused" | "failed" | "blocked" | "completed";
+  | "planning" | "in_progress" | "waiting_approval" | "waiting_response" | "waiting_input" | "paused" | "failed" | "blocked"
+  | "completed";
 export type StepStatus =
-  | "upcoming" | "in_progress" | "completed" | "waiting_approval" | "waiting_response" | "failed" | "blocked";
+  | "upcoming" | "in_progress" | "completed" | "waiting_approval" | "waiting_response" | "waiting_input" | "failed"
+  | "blocked";
 
-export interface Evidence { type: string; id: string; label: string; source: string }
+/** Phase 5: why Amber is (not) sure - one entry per factor that lowered its confidence. */
+export interface ConfidenceReason { signal: string; effect: number; detail: string }
+
+/** Phase 5: Amber was not sure enough, so it stopped and asked a person. */
+export interface Clarification {
+  id: string; job_id: string; job_title: string | null; step_id: string; step_title: string | null;
+  question: string; reasons: ConfidenceReason[]; confidence: number; threshold: number;
+  status: "pending" | "answered"; answer: string | null; proceed: boolean | null; answered_by: string | null;
+  created_at: string | null; answered_at: string | null;
+}
+
+/** One source. Documents always carry `page` + `quote` (checked against the text: `grounded`). */
+export interface Evidence {
+  type: string; id: string; label: string; source: string;
+  page?: number; row?: string; quote?: string; grounded?: boolean;
+}
 export interface Finding { label: string; detail: string }
 export interface VerificationCheck { check: string; passed: boolean; detail: string; severity: "error" | "warning" }
 export interface Verification { status: "passed" | "warning" | "failed"; summary: string; checks: VerificationCheck[] }
@@ -80,7 +97,8 @@ export interface StepResult {
   evidence?: Evidence[];
   assumptions?: string[];
   missing_information?: string[];
-  confidence?: number;
+  confidence?: number | null;
+  confidence_reasons?: ConfidenceReason[];
   recommendations?: string[];
   conflicts?: string[];
   verification?: Verification;
@@ -192,6 +210,7 @@ export interface JobDetail extends JobListItem {
     constraints: string[];
     missing_information: string[];
     planner: string;
+    mode: "ai" | "rules"; // "rules" = offline keyword planner (no AI model)
     created_at: string;
   } | null;
   steps: JobStep[];
@@ -207,6 +226,8 @@ export interface JobDetail extends JobListItem {
 export interface SpecialistInfo {
   key: string;
   name: string;
+  remote: boolean; // runs as a separate service, reached only through its contract
+  contract: string | null;
   purpose: string;
   capabilities: string[];
   skills: { key: string; title: string }[];
@@ -239,11 +260,14 @@ export interface Approval {
     to?: string; subject?: string; body?: string;
     changes?: { record_type: string; record_id: string; ref: string; field: string; old?: string | null; new: string; source: string }[];
     summary?: string[];
+    warnings?: string[]; // purchase orders: things to read before approving
     [k: string]: unknown;
   };
   evidence: Evidence[];
   is_irreversible: boolean;
-  status: "pending" | "approved" | "rejected" | "executed" | "failed";
+  status: "pending" | "approved" | "rejected" | "executed" | "failed" | "superseded";
+  assigned_to: { id: string; name: string; role: string } | null; // who must decide (a delegate while the PM is away)
+  assigned_reason: string | null;
   decided_by: string | null;
   decided_at: string | null;
   decision_note: string | null;
@@ -263,6 +287,19 @@ export interface JourneyEntry {
   notes: { message: string; at: string; type: string }[];
   is_current: boolean;
   added_by_amber: string | null;
+  skill?: string;
+  /** How Amber checked this step's output (null until it ran). */
+  checked?: { status: "passed" | "warning" | "failed"; summary: string; checks: number; failed: string[] } | null;
+  /** Remote specialists Amber asked during this step (Phase 4). */
+  consulted?: { key: string; name: string; status: string; transport: string | null; contract: string | null; answer: string | null }[];
+}
+
+/** Two specialists disagreed: who said what, how Amber re-checked it, how it was settled. */
+export interface SpecialistConflict {
+  id: string; topic: string; subject: string;
+  claims: { specialist: string; name: string; says: string; basis: string[] }[];
+  tie_break: { method: string; finding: string; sides_with: string | null; quote?: string | null; page?: number | null };
+  resolution: "resolved" | "escalated"; outcome: string; created_at: string; step_title: string | null;
 }
 
 export interface Journey {
@@ -270,7 +307,9 @@ export interface Journey {
     id: string; title: string; instruction: string; status: JobStatus; project_name: string; progress: number;
     is_demo: boolean; steps_total: number; steps_completed: number; created_at: string; completed_at: string | null;
   };
+  plan: { understanding: string; objectives: string[]; constraints: string[]; planner: string } | null;
   timeline: JourneyEntry[];
+  conflicts: SpecialistConflict[];
   now: {
     status: string; headline: string; detail: string;
     approvals: { id: string; title: string; waiting_days: number }[];
@@ -290,6 +329,8 @@ export interface SimulationStatus {
   waiting: { id: string; job_id: string; waiting_for: string; vendor: string | null; waiting_days: number; reply_expected: boolean }[];
   injected_faults: Record<string, { succeed_first: number; failures: number }>;
 }
+
+export type WorldEventKind = "price_change" | "approver_leave" | "tool_outage";
 
 // ---------------------------------------------------------------- Phase 4
 export interface ProjectDetail extends Project {
@@ -339,7 +380,8 @@ export interface SearchResults {
 export interface AppSettings {
   profile: { name: string; email: string; role: string } | null;
   ai: { provider: string; model: string; use_for_planning: boolean; use_for_summaries: boolean };
-  execution: { step_delay_seconds: number; max_step_attempts: number; reply_timeout_days: number };
+  execution: { step_delay_seconds: number; max_step_attempts: number; reply_timeout_days: number; confidence_threshold: number };
+  simulation: { seconds_per_day: number; chaos_seed: number | null };
   notifications: { approvals: boolean; completed: boolean; vendor_replies: boolean; failures: boolean };
   projects: { default_project_id: string | null; default_overdue_days: number };
   ai_status: {

@@ -10,12 +10,13 @@ import logging
 import queue
 import threading
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.agents.engine import run_job
 from app.database import SessionLocal
-from app.models import ApprovalRequest, ExternalResponse, Job, JobStep
+from app.models import Job, JobStep
 from app.services.journal import add_event, log_activity
+from app.services.stuck import stuck_jobs
 
 log = logging.getLogger("amber.worker")
 
@@ -80,17 +81,10 @@ class JobWorker:
                 log_activity(db, job_id=job.id, action="Resumed job after application restart", category="system")
             # A job waiting for something that has since been resolved (e.g. approval
             # decided just before a crash) would otherwise wait forever.
-            for job in db.scalars(select(Job).where(Job.status.in_(("waiting_approval", "waiting_response")))):
-                open_approvals = db.scalar(select(func.count()).select_from(ApprovalRequest).where(
-                    ApprovalRequest.job_id == job.id, ApprovalRequest.status == "pending")) or 0
-                open_waits = db.scalar(select(func.count()).select_from(ExternalResponse).where(
-                    ExternalResponse.job_id == job.id, ExternalResponse.status == "waiting")) or 0
-                stuck = (job.status == "waiting_approval" and not open_approvals) or (
-                    job.status == "waiting_response" and not open_waits)
-                if stuck:
-                    job.status = "in_progress"
-                    jobs.append(job)
-                    add_event(db, job.id, "job_recovered", "Amber restarted and found it can continue this job.")
+            for job in stuck_jobs(db):
+                job.status = "in_progress"
+                jobs.append(job)
+                add_event(db, job.id, "job_recovered", "Amber restarted and found it can continue this job.")
             db.commit()
             ids = [j.id for j in jobs]
         for jid in ids:

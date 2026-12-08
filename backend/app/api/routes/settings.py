@@ -72,7 +72,7 @@ def update_profile(body: Profile, db: Session = Depends(get_db)) -> dict:
 
 
 @router.put("/{section}")
-def update(section: Literal["ai", "execution", "notifications", "projects"], values: dict,
+def update(section: Literal["ai", "execution", "notifications", "projects", "simulation"], values: dict,
            db: Session = Depends(get_db)) -> dict:
     try:
         update_section(db, section, values)

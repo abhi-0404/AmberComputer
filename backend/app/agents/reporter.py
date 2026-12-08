@@ -4,8 +4,20 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.common import utcnow
 from app.agents.types import SpecialistResult
 from app.models import ApprovalRequest, Job
+
+
+def _evidence_line(e: dict) -> str:
+    """- [document] Main busbar — Spec_26-23-00.pdf, p.1: "Main busbar 4000 A minimum" """
+    where = e.get("source") or ""
+    if e.get("page"):
+        where += f", p.{e['page']}"
+    line = f"- [{e['type']}] {e['label']}" + (f" — {where.lstrip(', ')}" if where else "")
+    if e.get("quote"):
+        line += f": “{e['quote'][:200]}”"
+    return line
 
 
 def build_final_report(db: Session, job: Job) -> SpecialistResult:
@@ -17,7 +29,7 @@ def build_final_report(db: Session, job: Job) -> SpecialistResult:
     lines = [
         f"# {job.title}",
         f"_Project: {job.project.name} · "
-        f"Report prepared {datetime.now(timezone.utc):%d %b %Y %H:%M} UTC_",
+        f"Report prepared {utcnow():%d %b %Y %H:%M} UTC_",
         "",
         "## Your instruction",
         f"> {job.instruction}",
@@ -54,14 +66,13 @@ def build_final_report(db: Session, job: Job) -> SpecialistResult:
         lines += ["## Missing information (not assumed)", *[f"- {m}" for m in dict.fromkeys(missing)], ""]
     if assumptions:
         lines += ["## Assumptions", *[f"- {a}" for a in dict.fromkeys(assumptions)], ""]
-    uniq = {(e["type"], e["id"]): e for e in evidence}
-    lines += ["## Evidence", *[f"- [{e['type']}] {e['label']}" + (f" — {e['source']}" if e.get("source") else "")
-                               for e in uniq.values()]]
+    uniq = {(e["type"], e["id"], e.get("page"), e.get("quote")): e for e in evidence}
+    lines += ["## Evidence", *[_evidence_line(e) for e in uniq.values()]]
 
     report = "\n".join(lines)
     return SpecialistResult(
         summary=f"Final report prepared: {len(done)} of {len(steps)} steps completed, "
                 f"{len(uniq)} evidence references.",
-        evidence=list(uniq.values()), confidence=0.9,
+        evidence=list(uniq.values()), 
         data={"report_markdown": report},
     )

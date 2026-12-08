@@ -22,7 +22,7 @@ export function JobActions({ job, onChanged }: { job: Pick<JobListItem, "id" | "
     }
   };
 
-  const canPause = ["planning", "in_progress", "waiting_approval", "waiting_response"].includes(job.status);
+  const canPause = ["planning", "in_progress", "waiting_approval", "waiting_response", "waiting_input"].includes(job.status);
   const canResume = job.status === "paused";
   const canRetry = job.status === "failed";
 

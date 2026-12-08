@@ -14,10 +14,18 @@ class ScheduleIntelligenceAgent(Specialist):
         impact = ctx.tools.run("calculate_delay_impact")
         affected = impact["affected"]
         end = impact["project_end_delay_days"]
+        # Phase 6: the same forward pass with every open delivery at its P80 date - the plausible bad case
+        ranges = ctx.tools.run("forecast_deliveries")["forecasts"]
+        p80 = ctx.tools.run("calculate_delay_impact", delivery_dates={k: f["p80"] for k, f in ranges.items()})
+        impact = {**impact, "p80_project_end_delay_days": max(end, p80["project_end_delay_days"]),
+                  "p80_forecast_end": p80["forecast_end"], "delivery_forecasts": ranges}
         summary = (f"{len(affected)} activities move. Forecast finish of '{impact['end_activity']['name']}' moves "
                    f"{end} days ({impact['baseline_end']} → {impact['forecast_end']})." if end > 0 else
                    f"{len(affected)} activities move, but available float absorbs it - the end date is unchanged."
                    if affected else "No activities are affected by the current delivery dates.")
+        if impact["p80_project_end_delay_days"] > end:
+            summary += (f" If deliveries slip as their vendors' history suggests (P80), the end could move up to "
+                        f"{impact['p80_project_end_delay_days']} days ({impact['p80_forecast_end']}).")
         return SpecialistResult(
             summary=summary,
             findings=[{"label": f"{a['code']} {a['name']}",
@@ -26,8 +34,9 @@ class ScheduleIntelligenceAgent(Specialist):
             evidence=[ev("activity", a["code"], f"{a['code']} {a['name']}", "Alpha_Master_Schedule_Rev4.xlsx")
                       for a in affected],
             assumptions=["Activity durations stay as planned.",
+                         "The P80 case uses each vendor's past deliveries (synthetic in the demo).",
                          "Work cannot start before its equipment arrives or its predecessors finish."],
-            confidence=0.85, data=impact,
+            data=impact,
         )
 
     def skill_recovery_plan(self, ctx: StepContext) -> SpecialistResult:
@@ -55,5 +64,5 @@ class ScheduleIntelligenceAgent(Specialist):
             findings=[{"label": f"Option {i}", "detail": o} for i, o in enumerate(options, 1)],
             evidence=[ev("activity", a["code"], f"{a['code']} {a['name']}", "Schedule impact analysis") for a in direct],
             assumptions=["Vendors may be able to expedite; this has not been confirmed with them."],
-            recommendations=options, confidence=0.7, data={"options": options},
+            recommendations=options, data={"options": options},
         )

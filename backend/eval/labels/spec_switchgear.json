@@ -1,0 +1,17 @@
+{
+  "document_id": "doc_spec_262300",
+  "about": "Hand-labelled answer key: what an engineer reads in this spec. Written from the document, not from Amber's output. 'Short-circuit withstand 65 kA' has no 'minimum' wording but means at least 65 kA, so the label says >=.",
+  "requirements": [
+    {"label": "Voltage", "operator": "=", "value": 415, "unit": "V", "page": 1, "quote": "Ratings: 415 V"},
+    {"label": "Frequency", "operator": "=", "value": 50, "unit": "Hz", "page": 1, "quote": "50 Hz"},
+    {"label": "Main busbar", "operator": ">=", "value": 4000, "unit": "A", "page": 1, "quote": "Main busbar 4000 A minimum"},
+    {"label": "Short-circuit withstand", "operator": ">=", "value": 65, "unit": "kA", "page": 1, "quote": "Short-circuit withstand 65 kA"},
+    {"label": "Form of separation", "operator": ">=", "value": "4b", "scale": "form_of_separation", "page": 1, "quote": "Form of separation 4b"},
+    {"label": "Enclosure", "operator": ">=", "value": "IP54", "scale": "ip_rating", "page": 1, "quote": "Enclosure IP54 minimum"},
+    {"label": "Type-tested", "operator": "yes", "value": "IEC 61439-2", "page": 1, "quote": "Type-tested to IEC 61439-2"},
+    {"label": "Metering class", "operator": ">=", "value": "0.5S", "scale": "accuracy_class", "page": 1, "quote": "class 0.5S"},
+    {"label": "Warranty", "operator": ">=", "value": 24, "unit": "months", "page": 2, "quote": "Warranty: 24 months minimum"},
+    {"label": "Delivery", "operator": "<=", "value": 14, "unit": "weeks", "page": 2, "quote": "no later than 14 weeks after purchase order"},
+    {"label": "Budget", "operator": "<=", "value": 420000, "unit": "USD", "page": 2, "quote": "Budget: USD 420,000"}
+  ]
+}

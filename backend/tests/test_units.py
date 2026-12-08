@@ -90,18 +90,9 @@ def test_unfamiliar_request_is_not_guessed(client):
     assert any("could not match" in m for m in j["plan"]["missing_information"])
 
 
-class FakeLLM:
-    from app.ai.providers import LLMProvider  # noqa: F401 (for readers: this mimics that interface)
-    is_deterministic = False
-    label = "fake:test"
-
-    def __init__(self, reply: dict | Exception):
-        self.reply = reply
-
-    def complete_json(self, system, prompt):
-        if isinstance(self.reply, Exception):
-            raise self.reply
-        return self.reply
+def FakeLLM(reply):  # noqa: N802 - one-reply shortcut for the shared scripted fake (app/ai/fake.py)
+    from app.ai.fake import FakeLLM as Scripted
+    return Scripted([reply])
 
 
 def test_ai_planner_rejects_invented_skills():

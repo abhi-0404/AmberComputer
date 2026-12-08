@@ -1,7 +1,10 @@
 """Procurement & project-record tools: vendors, quotations, purchase orders, deliveries."""
-from sqlalchemy import select
+import re
+
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app import clock
 from app.models import DeliveryRecord, PurchaseOrder, Quotation, Vendor
 from app.tools.runner import tool
 
@@ -17,11 +20,19 @@ def get_vendors(db: Session, project_id: str, vendor_ids: list[str] | None = Non
             "_message": f"Looked up {len(vendors)} vendor record(s)"}
 
 
+FILLER = {"package", "packages", "the", "and", "for", "main", "supply", "works", "system", "systems"}
+
+
+def _package_words(keyword: str | None) -> list[str]:
+    return [w for w in re.findall(r"[a-z]{3,}", (keyword or "").lower()) if w not in FILLER]
+
+
 @tool("list_quotations", "List supplier quotations for a package", "project")
 def list_quotations(db: Session, project_id: str, package_keyword: str | None = None) -> dict:
     stmt = select(Quotation).where(Quotation.project_id == project_id)
-    if package_keyword:
-        stmt = stmt.where(Quotation.package.ilike(f"%{package_keyword}%"))
+    words = _package_words(package_keyword)
+    if words:  # any meaningful word: "480 V switchgear" finds "Main LV Switchgear" (each bid is checked later)
+        stmt = stmt.where(or_(*(Quotation.package.ilike(f"%{w}%") for w in words)))
     quotes = [{"id": q.id, "vendor_id": q.vendor_id, "vendor": q.vendor.name, "package": q.package,
                "reference": q.reference, "amount": q.amount, "currency": q.currency,
                "lead_time_weeks": q.lead_time_weeks, "valid_until": q.valid_until.isoformat(),
@@ -54,3 +65,27 @@ def read_delivery_records(db: Session, project_id: str) -> dict:
     delayed = sum(1 for r in rows if r["slip_days"] > 0 and r["status"] != "delivered")
     return {"deliveries": rows, "_summary": f"{len(rows)} deliveries, {delayed} delayed",
             "_message": f"Read {len(rows)} delivery records ({delayed} delayed)"}
+
+
+@tool("issue_purchase_order", "Place a purchase order (only after a person approved it)", "project",
+      is_external=True, is_simulated=False)
+def issue_purchase_order(db: Session, project_id: str, vendor_id: str | None, description: str, amount: float,
+                         currency: str, budget: float | None, reference: str) -> dict:
+    """Writes a real PurchaseOrder row. Defence in depth: even an approved request is refused if it would
+    break the budget - an invariant the tool itself enforces, whatever the steps before it concluded."""
+    from datetime import date
+
+    if budget is not None and amount > budget:
+        raise ValueError(f"Refused: {currency} {amount:,.0f} is over the budget of {currency} {budget:,.0f}.")
+    if not vendor_id or db.get(Vendor, vendor_id) is None:
+        raise ValueError(f"Refused: there is no vendor record for this offer ({reference}). Add the vendor first.")
+    numbers = [int(n.split("-")[-1]) for n in db.scalars(select(PurchaseOrder.po_number).where(
+        PurchaseOrder.project_id == project_id)) if n.split("-")[-1].isdigit()]
+    po = PurchaseOrder(project_id=project_id, vendor_id=vendor_id, po_number=f"PO-{max(numbers, default=1000) + 1}",
+                       description=f"{description} (quotation {reference})", amount=amount, currency=currency,
+                       status="issued", issued_on=clock.today(db))
+    db.add(po)
+    db.flush()
+    return {"purchase_order_id": po.id, "po_number": po.po_number, "amount": amount, "currency": currency,
+            "_summary": f"{po.po_number} issued: {currency} {amount:,.0f}",
+            "_message": f"Placed purchase order {po.po_number} with {po.vendor.name} for {currency} {amount:,.0f}"}

@@ -1,4 +1,4 @@
-import { FastForward, FlaskConical, MailWarning, Reply } from "lucide-react";
+import { CloudOff, FastForward, FlaskConical, MailWarning, Plane, Reply, TrendingUp } from "lucide-react";
 import { useState } from "react";
 import { api } from "../../api/client";
 import { useApi } from "../../lib/useApi";
@@ -46,6 +46,25 @@ export function SimulationPanel({ jobId, onChanged }: { jobId?: string; onChange
           <MailWarning size={15} /> Make 2nd email fail once
         </Button>
       </div>
+
+      <p className="mt-4 text-xs font-semibold">Surprises from the world</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button variant="secondary" disabled={busy} title="A vendor raises a quoted price by 4%. An approved PO at the old price will NOT be placed."
+                onClick={() => run(() => api.worldEvent("price_change", { percent: 4 }))}>
+          <TrendingUp size={15} /> Vendor raises price 4%
+        </Button>
+        <Button variant="secondary" disabled={busy} title="The project manager is away; approvals go to the delegate"
+                onClick={() => run(() => api.worldEvent("approver_leave", { days: 3 }))}>
+          <Plane size={15} /> PM on leave 3 days
+        </Button>
+        <Button variant="secondary" disabled={busy} title="The mailbox fails once; Amber retries safely"
+                onClick={() => run(() => api.worldEvent("tool_outage", { tool: "send_email" }))}>
+          <CloudOff size={15} /> Mailbox outage
+        </Button>
+      </div>
+      <p className="mt-2 text-xs text-muted">
+        Time also passes by itself (Settings → Simulation). A chaos seed there makes these surprises happen on their own, the same way every time.
+      </p>
 
       {waiting.length > 0 && (
         <div className="mt-4">

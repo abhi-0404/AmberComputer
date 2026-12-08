@@ -72,3 +72,22 @@ def init_db() -> None:
     from app import models  # noqa: F401  (import registers every table on Base)
 
     Base.metadata.create_all(bind=engine)
+    _add_missing_columns()
+
+
+def _add_missing_columns() -> None:
+    """create_all() makes NEW tables but never changes existing ones. When a later phase adds a column
+    (e.g. approval_requests.assigned_to), add it to an older database so it keeps working.
+    Only nullable columns are added this way; everything else needs a fresh demo database."""
+    from sqlalchemy import inspect, text
+
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if not insp.has_table(table.name):
+                continue
+            have = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name not in have and col.nullable:
+                    conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" '
+                                      f"{col.type.compile(dialect=engine.dialect)}"))

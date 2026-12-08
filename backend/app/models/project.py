@@ -189,3 +189,19 @@ class EmailMessage(Base):
 
     project: Mapped[Project] = relationship(back_populates="emails")
     vendor: Mapped[Vendor | None] = relationship()
+
+
+class VendorDeliveryHistory(Base):
+    """Phase 6: how a vendor delivered on past orders (promised vs delivered). Feeds the P50/P80 forecast.
+    The demo rows are SYNTHETIC (generated with a fixed seed) and are labelled so everywhere."""
+
+    __tablename__ = "vendor_delivery_history"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: new_id("vdh"))
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    vendor_id: Mapped[str] = mapped_column(ForeignKey("vendors.id"), index=True)
+    item: Mapped[str]
+    promised_date: Mapped[date]
+    delivered_date: Mapped[date]
+    slip_days: Mapped[int]
+    is_synthetic: Mapped[bool] = mapped_column(default=True)

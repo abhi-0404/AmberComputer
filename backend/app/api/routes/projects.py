@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import clock
 from app.database import get_db
 from app.models import (
     DeliveryRecord, Job, Project, PurchaseOrder, ScheduleActivity, Submittal, Vendor,
@@ -71,7 +72,7 @@ def update_project(project_id: str, body: ProjectUpdate, db: Session = Depends(g
 def project_records(project_id: str, db: Session = Depends(get_db)) -> dict:
     """Vendors, submittals, purchase orders, deliveries and schedule in one call."""
     _get(db, project_id)
-    today = date.today()
+    today = clock.today(db)
     vendors = db.scalars(select(Vendor).where(Vendor.project_id == project_id).order_by(Vendor.name)).all()
     names = {v.id: v.name for v in vendors}
     subs = db.scalars(select(Submittal).where(Submittal.project_id == project_id).order_by(Submittal.number)).all()

@@ -17,9 +17,13 @@ DEFAULT_MODELS = {"demo": "rules", "gemini": "gemini-flash-latest", "openai": "g
 
 DEFAULTS: dict[str, dict] = {
     "ai": {"provider": None, "model": "", "use_for_planning": True, "use_for_summaries": True},
-    "execution": {"step_delay_seconds": None, "max_step_attempts": None, "reply_timeout_days": 5},
+    "execution": {"step_delay_seconds": None, "max_step_attempts": None, "reply_timeout_days": 5,
+                  "confidence_threshold": 0.6},
     "notifications": {"approvals": True, "completed": True, "vendor_replies": True, "failures": True},
     "projects": {"default_project_id": None, "default_overdue_days": 0},
+    # Phase 6 (demo mode): how fast simulated time runs by itself (0 = only the "days pass" button),
+    # and an optional seed for surprises (None = the scripted vendors; same seed = same world)
+    "simulation": {"seconds_per_day": 300, "chaos_seed": None},
 }
 
 
@@ -74,8 +78,14 @@ def _validate(section: str, v: dict) -> None:
         num("step_delay_seconds", 0, 10)
         num("max_step_attempts", 1, 5)
         num("reply_timeout_days", 1, 30)
+        num("confidence_threshold", 0, 1)
     elif section == "projects":
         num("default_overdue_days", 0, 90)
+    elif section == "simulation":
+        num("seconds_per_day", 0, 86400)
+        seed = v["chaos_seed"]
+        if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= 1_000_000):
+            raise SettingsError("Chaos seed must be a whole number from 0 to 1,000,000, or empty")
     for k, d in DEFAULTS[section].items():
         if isinstance(d, bool) and not isinstance(v[k], bool):
             raise SettingsError(f"{k} must be true or false")

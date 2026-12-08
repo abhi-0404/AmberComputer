@@ -8,14 +8,22 @@ Design rules that make jobs safe to resume:
 * Steps are re-entrant: re-running a waiting step re-checks the database
   (approvals, replies) instead of redoing work.
 * External actions go through ToolRunner with idempotency keys.
+* Confidence is computed here (app/agents/confidence.py), never by a specialist. Below the
+  threshold in Settings, Amber stops and asks a person ("waiting_input"); the answer lets the
+  step finish from its saved result, without redoing the work.
 """
 import logging
+from datetime import date
 import time
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import clock
 from app.agents.adaptation import adapt_plan
+from app.agents.confidence import assess
+from app.agents.conductor import CONDUCTOR_SKILLS
+from app.agents.contracts import CONTRACTS
 from app.agents.planner import plan_instruction, plan_with_llm
 from app.ai import ProviderError, get_provider
 from app.agents.reporter import build_final_report
@@ -31,6 +39,7 @@ from app.models import (
 )
 from app.models.common import utcnow
 from app.services.approvals import request_approval
+from app.services.clarifications import ask, latest_for
 from app.services.journal import add_event, log_activity, save_checkpoint
 from app.services.notify import notify
 from app.tools import ToolError, ToolRunner
@@ -40,7 +49,35 @@ log = logging.getLogger("amber.engine")
 WAITING_MESSAGES = {
     "waiting_approval": "Amber is waiting for your approval before it continues.",
     "waiting_response": "Amber is waiting for vendors to reply.",
+    "waiting_input": "Amber has asked you a question and is waiting for your answer.",
 }
+FIELDS = set(SpecialistResult.__dataclass_fields__)
+
+
+def _inputs_age_days(db: Session, job: Job, step: JobStep) -> int:
+    """How old is the oldest earlier result this step builds on (simulated days count)?"""
+    dates = [(s.result_data or {}).get("as_of") for s in job.steps if s.status == "completed" and s.id != step.id]
+    dates = [d for d in dates if d]
+    return (clock.today(db) - date.fromisoformat(min(dates))).days if dates else 0
+
+
+def _resume_after_answer(db: Session, job: Job, step: JobStep) -> str:
+    """The step waited for a person. Pending -> keep waiting; answered -> finish from the saved result."""
+    q = latest_for(db, step.id)
+    if q is None or q.status == "pending":
+        return "waiting_input"
+    rd = dict(step.result_data or {})
+    verification = rd.get("verification")
+    result = SpecialistResult(**{k: v for k, v in rd.items() if k in FIELDS})
+    result.assumptions = [*result.assumptions, f"You told Amber: \"{q.answer}\""]
+    result.confidence_reasons = [*result.confidence_reasons, {
+        "signal": "person", "effect": 1.0,
+        "detail": f"Amber was {result.confidence:.0%} sure, so it asked. A person answered and chose to continue."}]
+    step.status = "in_progress"
+    job.current_step_id = step.id
+    add_event(db, job.id, "step_resumed", f"Continuing '{step.title}' with your answer.", step.id)
+    return _finish(db, job, step, result, verification, _name(step.specialist), resuming_wait=False)
+
 
 
 def _name(specialist_key: str | None) -> str:
@@ -117,6 +154,8 @@ def plan_job(db: Session, job: Job) -> None:
 def execute_step(db: Session, job: Job, step: JobStep) -> str:
     """Run one step. Returns the step's resulting status."""
     execution = get_section(db, "execution")  # user-adjustable in Settings
+    if step.status == "waiting_input":
+        return _resume_after_answer(db, job, step)
     skill = SKILLS[step.skill]
     resuming_wait = step.status in ("waiting_approval", "waiting_response")
     step.status = "in_progress"
@@ -155,9 +194,19 @@ def execute_step(db: Session, job: Job, step: JobStep) -> str:
         runner = ToolRunner(db, job.id, job.project_id, step.id, agent_exec.id if agent_exec else None, step.specialist)
         ctx = StepContext(db=db, job=job, step=step, params=step.params or {}, prior=prior, tools=runner, llm=llm)
         try:
-            result = (build_final_report(db, job) if step.skill == "final_report"
-                      else SPECIALISTS[step.specialist].handle(step.skill, ctx))
+            contract = CONTRACTS[step.skill]
+            contract.check_input(step.params)  # a hand-off that breaks the contract is refused, not guessed at
+            if step.skill == "final_report":
+                result = build_final_report(db, job)
+            elif step.skill in CONDUCTOR_SKILLS:  # Amber itself coordinates several specialists
+                result = CONDUCTOR_SKILLS[step.skill](ctx)
+            else:
+                result = SPECIALISTS[step.specialist].handle(step.skill, ctx)
+            contract.check_output(result)
             verification = verify(ctx, step.skill, result)
+            # CONFIDENCE: computed from facts about the result, with a reason for every point lost
+            trust = assess(result, verification, _inputs_age_days(db, job, step))
+            result.confidence, result.confidence_reasons = trust["score"], trust["reasons"]
             log_activity(db, job_id=job.id, step_id=step.id, action=f"Verified '{step.title}': {verification['summary']}",
                          category="verify", specialist=step.specialist, verification_result=verification["status"],
                          output_summary="; ".join(f"{c['check']}: {c['detail']}" for c in verification["checks"]),
@@ -195,6 +244,23 @@ def execute_step(db: Session, job: Job, step: JobStep) -> str:
                   step.id, {"error": last_error})
         return "failed"
 
+    # ---- ASK instead of guessing: not sure enough -> keep the work, stop, and ask a person
+    threshold = float(execution.get("confidence_threshold", 0.6))
+    if (step.skill != "final_report" and not result.status.startswith("waiting")
+            and result.confidence < threshold):
+        rd = result.to_dict()
+        rd.update(verification=verification, specialist_name=who, as_of=clock.today(db).isoformat())
+        step.result_data, step.evidence, step.result_summary = rd, result.evidence, result.summary
+        step.status, step.error = "waiting_input", None
+        q = ask(db, job, step, result.confidence, threshold, result.confidence_reasons)
+        job.status_message = q.question
+        return "waiting_input"
+    return _finish(db, job, step, result, verification, who, resuming_wait)
+
+
+def _finish(db: Session, job: Job, step: JobStep, result: SpecialistResult, verification: dict | None, who: str,
+            resuming_wait: bool) -> str:
+    """Create proposed approvals, save the result on the step, and adapt the plan."""
     # ---- Approvals proposed by the specialist
     created = 0
     for proposal in result.data.pop("approval_requests", []):
@@ -205,6 +271,7 @@ def execute_step(db: Session, job: Job, step: JobStep) -> str:
     rd = result.to_dict()
     rd["verification"] = verification
     rd["specialist_name"] = who
+    rd["as_of"] = clock.today(db).isoformat()  # the day these facts were true (for the data-age signal)
     step.result_data, step.evidence, step.result_summary = rd, result.evidence, result.summary
     step.error = None
     status = result.status if result.status in ("waiting_approval", "waiting_response") else "completed"
@@ -260,7 +327,7 @@ def run_job(job_id: str) -> None:
                     time.sleep(delay)
                 continue
 
-            job.status = outcome  # waiting_approval | waiting_response | failed
+            job.status = outcome  # waiting_approval | waiting_response | waiting_input | failed
             if outcome == "failed":
                 job.status_message = f"Amber could not complete '{step.title}': {step.error}"
                 notify(db, kind="alert", title="A job needs attention", body=job.status_message, job_id=job.id,

@@ -1,10 +1,11 @@
-import { ArrowRight, Hourglass, Route, Save, ShieldCheck } from "lucide-react";
+import { ArrowRight, Hourglass, ListChecks, Route, Save, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { JobListItem } from "../api/types";
 import { JobActions } from "../components/jobs/JobActions";
 import { StepIcon } from "../components/jobs/StepIcon";
+import { ConflictTrail } from "../components/journey/ConflictTrail";
 import { SimulationPanel } from "../components/journey/SimulationPanel";
 import { Timeline } from "../components/journey/Timeline";
 import { StatusBadge } from "../components/ui/Badge";
@@ -161,6 +162,8 @@ export default function JobJourneyPage() {
                 )}
               </Card>
 
+              <ConflictTrail conflicts={j.conflicts ?? []} />
+
               <Card className="p-5">
                 <h2 className="text-sm font-semibold">What happens next?</h2>
                 {j.next.length ? (
@@ -198,10 +201,29 @@ export default function JobJourneyPage() {
               {health?.demo_mode && <SimulationPanel jobId={j.job.id} onChanged={refresh} />}
             </div>
 
-            <Card className="p-5 sm:p-6 lg:order-1 lg:col-span-3">
-              <h2 className="mb-5 text-sm font-semibold">The journey so far</h2>
-              <Timeline entries={j.timeline} />
-            </Card>
+            <div className="space-y-6 lg:order-1 lg:col-span-3">
+              {j.plan && (
+                <Card className="p-5 sm:p-6">
+                  <h2 className="flex items-center gap-2 text-sm font-semibold"><ListChecks size={15} className="text-accent" /> Amber’s plan</h2>
+                  <p className="mt-2 text-sm text-muted">{j.plan.understanding}</p>
+                  {j.plan.constraints.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {j.plan.constraints.map((c, i) => (
+                        <span key={i} className="rounded-md border border-line px-2 py-0.5 text-[11px] text-muted">{c}</span>
+                      ))}
+                    </div>
+                  )}
+                  <p className="mt-3 text-[11px] text-muted">
+                    Planned by {j.plan.planner.startsWith("ai:") ? `the AI planner (${j.plan.planner.slice(3)})` : "Amber’s rule-based planner"}.
+                    Every step’s output is checked before the next one uses it.
+                  </p>
+                </Card>
+              )}
+              <Card className="p-5 sm:p-6">
+                <h2 className="mb-5 text-sm font-semibold">The journey so far</h2>
+                <Timeline entries={j.timeline} />
+              </Card>
+            </div>
           </div>
         </>
       )}

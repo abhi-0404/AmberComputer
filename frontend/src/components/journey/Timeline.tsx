@@ -1,4 +1,4 @@
-import { Ban, Check, Clock, Hourglass, Loader2, Sparkles, X } from "lucide-react";
+import { Ban, Check, Clock, Hourglass, Loader2, MessageCircleQuestion, Network, Sparkles, X } from "lucide-react";
 import type { JourneyEntry } from "../../api/types";
 import { formatDateTime } from "../../lib/format";
 
@@ -20,6 +20,8 @@ function Marker({ e }: { e: JourneyEntry }) {
       return <span className={`${base} h-10 w-10 bg-wait text-bg ring-4 ring-wait/20`}><Hourglass size={18} /></span>;
     case "waiting_response":
       return <span className={`${base} h-10 w-10 bg-wait text-bg ring-4 ring-wait/20`}><Clock size={18} /></span>;
+    case "waiting_input":
+      return <span className={`${base} h-10 w-10 bg-wait text-bg ring-4 ring-wait/20`}><MessageCircleQuestion size={18} /></span>;
     case "failed":
       return <span className={`${base} h-10 w-10 bg-err text-white ring-4 ring-err/20`}><X size={18} /></span>;
     case "blocked":
@@ -35,6 +37,7 @@ const PILL: Record<string, string> = {
   planning: "bg-accent/15 text-accent",
   waiting_approval: "bg-wait/15 text-wait",
   waiting_response: "bg-wait/15 text-wait",
+  waiting_input: "bg-wait/15 text-wait",
   failed: "bg-err/15 text-err",
   blocked: "bg-err/15 text-err",
   upcoming: "bg-line/50 text-muted",
@@ -42,6 +45,7 @@ const PILL: Record<string, string> = {
 const PILL_TEXT: Record<string, string> = {
   completed: "Done", in_progress: "Happening now", planning: "Happening now",
   waiting_approval: "Waiting for your approval", waiting_response: "Waiting for a reply",
+  waiting_input: "Waiting for your answer",
   failed: "Problem", blocked: "Blocked", upcoming: "Coming up",
 };
 
@@ -88,10 +92,29 @@ export function Timeline({ entries }: { entries: JourneyEntry[] }) {
                   ))}
                 </ul>
               )}
+              {e.consulted && e.consulted.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {e.consulted.map((c, k) => (
+                    <span key={k} title={c.answer ?? undefined}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] ${
+                            c.status === "failed" ? "border-err/40 text-err" : "border-line text-muted"}`}>
+                      <Network size={11} className="shrink-0 text-ai" /> Asked {c.name}
+                      <span className="text-muted/70">· {c.transport === "http" ? "separate service" : "in-process"}</span>
+                      {c.status === "failed" && " · no answer"}
+                    </span>
+                  ))}
+                </div>
+              )}
               {(e.specialist || e.at) && !upcoming && (
                 <p className="mt-1.5 text-[11px] text-muted/80">
                   {e.specialist && <span className="text-ai">{e.specialist}</span>}
                   {e.at && ` · ${formatDateTime(e.at)}`}
+                  {e.checked && (
+                    <span className={e.checked.status === "passed" ? "text-ok" : e.checked.status === "warning" ? "text-wait" : "text-err"}
+                          title={e.checked.failed.length ? `Not passed: ${e.checked.failed.join(", ")}` : undefined}>
+                      {` · checked by Amber: ${e.checked.summary.toLowerCase()}`}
+                    </span>
+                  )}
                 </p>
               )}
             </div>

@@ -2,10 +2,15 @@ from datetime import date
 
 from sqlalchemy import select
 
+from app.models.common import utcnow
+from app import clock
 from app.agents.specialists.base import Specialist, ev
 from app.agents.types import SpecialistResult, StepContext
+from app.citations import cite_document
+from app.citations import evidence as evidence_ref
+from app.extraction.requirements import ai_requirements, describe, with_second_opinion
 from app.models import ApprovalRequest
-from app.models.common import utcnow
+from app.services.journal import log_activity
 
 
 class DocumentIntelligenceAgent(Specialist):
@@ -32,8 +37,8 @@ class DocumentIntelligenceAgent(Specialist):
             summary=summary, findings=findings,
             evidence=[ev("submittal", i["id"], f"{i['number']} row", out["source"]) for i in items],
             assumptions=["'Overdue' = not yet submitted (or returned for resubmission) after its required-by date.",
-                         f"Days counted to today, {date.today().isoformat()}."],
-            missing_information=missing, confidence=0.95,
+                         f"Days counted to today, {clock.today(ctx.db).isoformat()}."],
+            missing_information=missing, 
             data={"overdue": items, "threshold": threshold},
         )
 
@@ -49,7 +54,7 @@ class DocumentIntelligenceAgent(Specialist):
                          "Alpha_Submittal_Tracker.xlsx") for g in gaps],
             missing_information=[f"File for {g['number']} ({g['vendor']})" for g in gaps],
             recommendations=["Ask the vendor to re-send the file, or file the emailed copy in the register."] if gaps else [],
-            confidence=0.9, data={"missing_documents": gaps},
+            data={"missing_documents": gaps},
         )
 
     def skill_check_technical_specs(self, ctx: StepContext) -> SpecialistResult:
@@ -58,19 +63,9 @@ class DocumentIntelligenceAgent(Specialist):
         if not found:
             return SpecialistResult(
                 status="partial", summary=f"No specification for '{package or 'this package'}' was found.",
-                missing_information=[f"Specification section for {package or 'the package'}"], confidence=0.4,
+                missing_information=[f"Specification section for {package or 'the package'}"], 
                 data={"requirements": [], "spec_document": None})
-        doc = found[0]
-        out = ctx.tools.run("extract_spec_requirements", document_id=doc["id"])
-        reqs = out["requirements"]
-        return SpecialistResult(
-            summary=f"Found '{doc['title']}' and extracted {len(reqs)} measurable requirements.",
-            findings=[{"label": r["label"], "detail": f"{r['value']}  (\"{r['quote']}\")"} for r in reqs],
-            evidence=[ev("document", doc["id"], doc["title"], doc["filename"])],
-            assumptions=["Requirements were read from the specification text; drawings were not checked."],
-            confidence=0.9 if len(reqs) >= 5 else 0.65,
-            data={"requirements": reqs, "spec_document": doc},
-        )
+        return read_requirements(ctx, found[0])
 
     def skill_update_project_records(self, ctx: StepContext) -> SpecialistResult:
         """Re-entrant, approval-gated update of project records from vendor replies.
@@ -78,7 +73,7 @@ class DocumentIntelligenceAgent(Specialist):
         approved changes (each with its own idempotency key)."""
         updates = ctx.prior.get("track_vendor_replies", {}).get("record_updates", [])
         if not updates:
-            return SpecialistResult(summary="No record updates were needed.", confidence=1.0,
+            return SpecialistResult(summary="No record updates were needed.", 
                                     data={"applied": [], "delivery_changed": False})
         key = f"{ctx.job.id}:update_records:{ctx.step.id}"
         approval = ctx.db.scalar(select(ApprovalRequest).where(ApprovalRequest.idempotency_key == key))
@@ -90,7 +85,7 @@ class DocumentIntelligenceAgent(Specialist):
                         "They need your approval before Amber changes anything.",
                 findings=[{"label": u["ref"], "detail": f"{u['field'].replace('_', ' ')}: {u.get('old') or '—'} → "
                                                         f"{u['new']} (from {u['source']})"} for u in updates],
-                confidence=0.95,
+                
                 data={"approval_requests": [{
                     "action_type": "update_record", "title": f"Update {len(updates)} project record(s) from vendor replies",
                     "description": "Record the dates vendors promised and the delivery dates they changed.",
@@ -98,16 +93,17 @@ class DocumentIntelligenceAgent(Specialist):
                               "latest information.",
                     "target": "Submittal tracker & delivery records", "is_irreversible": False,
                     "proposed_changes": {"changes": updates, "summary": lines},
-                    "evidence": [{"type": "email", "id": "", "label": f"Reply from {u['source']}", "source": "Mailbox (mock)"}
-                                 for u in {u["source"]: u for u in updates}.values()],
+                    "evidence": [{"type": "email", "id": u.get("message_id") or "", "source": "Mailbox (mock)",
+                                  "label": f"Reply from {u['source']} about {u['ref']}", "quote": u.get("quote")}
+                                 for u in updates],
                     "idempotency_key": key,
                 }]},
             )
         if approval.status == "pending":
-            return SpecialistResult(status="waiting_approval", confidence=1.0,
+            return SpecialistResult(status="waiting_approval", 
                                     summary="Waiting for your approval before updating project records.")
         if approval.status == "rejected":
-            return SpecialistResult(summary="You rejected the record updates, so nothing was changed.", confidence=1.0,
+            return SpecialistResult(summary="You rejected the record updates, so nothing was changed.", 
                                     data={"applied": [], "delivery_changed": False})
         applied = []
         for u in approval.proposed_changes["changes"]:
@@ -122,13 +118,13 @@ class DocumentIntelligenceAgent(Specialist):
                       for a in applied],
             evidence=[ev("submittal" if a["record_type"] == "submittal" else "delivery", a["record_id"], a["ref"],
                          "Project records") for a in applied],
-            confidence=1.0,
+            
             data={"applied": applied, "delivery_changed": any(a["record_type"] == "delivery" for a in applied)},
         )
 
     def skill_review_attachments(self, ctx: StepContext) -> SpecialistResult:
         ids = ctx.params.get("document_ids") or []
-        findings, evidence, reqs_all, missing = [], [], [], []
+        findings, evidence, reqs_all, missing, read_ids, unreadable = [], [], [], [], [], []
         for doc_id in ids:
             try:
                 d = ctx.tools.run("read_document", document_id=doc_id)
@@ -142,19 +138,25 @@ class DocumentIntelligenceAgent(Specialist):
                 reqs = ctx.tools.run("extract_spec_requirements", document_id=doc_id)["requirements"]
                 reqs_all += reqs
             findings.append({"label": d["title"], "detail": detail + (f" · {len(reqs)} measurable requirement(s)" if reqs else "")})
-            evidence.append(ev("document", doc_id, d["title"], d["filename"]))
+            if not lines:
+                unreadable.append(d["filename"])
+            else:
+                read_ids.append(doc_id)
+            cited = cite_document(ctx.db, doc_id, d["title"], source=d["filename"])
+            if cited:
+                evidence.append(cited)
             if not lines:
                 missing.append(f"Readable text in '{d['title']}'")
-        summary = f"Read {len(evidence)} attached file(s)" + (f" and found {len(reqs_all)} measurable requirement(s)."
+        summary = f"Read {len(read_ids)} attached file(s)" + (f" and found {len(reqs_all)} measurable requirement(s)."
                                                                if reqs_all else ".")
-        if ctx.llm and evidence:  # optional AI summary - grounded in the files just read
-            ai = _ai_answer(ctx, ctx.job.instruction, [e["id"] for e in evidence])
+        if ctx.llm and read_ids:  # optional AI summary - grounded in the files just read
+            ai = _ai_answer(ctx, ctx.job.instruction, read_ids)
             if ai:
                 summary += f" AI summary: {ai['answer']}"
                 findings.insert(0, {"label": "AI summary (verify against the sources)", "detail": ai["answer"]})
-        return SpecialistResult(status="completed" if evidence else "partial", summary=summary, findings=findings,
-                                evidence=evidence, missing_information=missing, confidence=0.85 if evidence else 0.3,
-                                data={"documents": ids, "requirements": reqs_all})
+        return SpecialistResult(status="partial" if unreadable or not read_ids else "completed", summary=summary,
+                                findings=findings, evidence=evidence, missing_information=missing,
+                                data={"documents": ids, "requirements": reqs_all, "unreadable": unreadable})
 
     def skill_search_project_records(self, ctx: StepContext) -> SpecialistResult:
         query = ctx.params.get("query") or ctx.job.instruction
@@ -168,19 +170,97 @@ class DocumentIntelligenceAgent(Specialist):
                     summary=ai["answer"],
                     findings=[{"label": "AI answer (grounded in the cited documents)", "detail": ai["answer"]}]
                              + [{"label": r["title"], "detail": r["snippet"][:160]} for r in cited],
-                    evidence=[ev("document", r["id"], r["title"], r["filename"]) for r in cited],
+                    evidence=_cite_results(ctx, cited),
                     assumptions=["Answer written by an AI model from the cited documents only."],
-                    missing_information=ai["missing"], confidence=ai["confidence"], data={"results": results})
+                    missing_information=ai["missing"],
+                    data={"results": results, "model_confidence": ai["confidence"]})
         return SpecialistResult(
             status="partial",
             summary=(f"Found {len(results)} possibly related document(s). Amber has no dedicated capability for this "
                      "request, so it reports what exists rather than drawing conclusions."
                      if results else "No project records matched this request."),
             findings=[{"label": r["title"], "detail": r["snippet"][:160]} for r in results],
-            evidence=[ev("document", r["id"], r["title"], r["filename"]) for r in results],
+            evidence=_cite_results(ctx, results),
             missing_information=["Records that directly answer the request"] if not results else [],
-            confidence=0.5, data={"results": results},
+            data={"results": results},
         )
+
+
+def _cite_results(ctx: StepContext, results: list[dict]) -> list[dict]:
+    """Cite each search hit by the passage that matched (its snippet), with the page it is on."""
+    out = []
+    for r in results:
+        e = cite_document(ctx.db, r["id"], r["title"], r.get("snippet"), r["filename"])
+        if e:
+            out.append(e)
+    return out
+
+
+def read_requirements(ctx: StepContext, doc: dict) -> SpecialistResult:
+    """Requirements of one specification, every one cited by page and quote.
+
+    AI model configured -> the AI reads it (schema-constrained JSON), every item is grounded, and the rules
+    reader gives a second opinion (disagreements are reported, items only the rules found are kept).
+    No model (or it fails) -> the rules reader alone, and the result says so."""
+    from app.ai.providers import ProviderError
+
+    out = ctx.tools.run("extract_spec_requirements", document_id=doc["id"])
+    rules = out["requirements"]
+    if out["unreadable"] or (not rules and out.get("warning")):
+        msg = out.get("warning") or "The document has no readable text."
+        return SpecialistResult(
+            status="partial", summary=f"Could not read '{doc['title']}': {msg} No requirements were made up.",
+            missing_information=[f"A text version (or OCR) of {doc['filename']}"], 
+            recommendations=["Upload a text-based PDF or the Word/Excel original of this specification."],
+            data={"requirements": [], "spec_document": doc, "needs_human": True, "mode": "rules",
+                  "unreadable": [doc["filename"]]})
+
+    reqs, conflicts, dropped, mode, assumptions = rules, [], [], "rules", []
+    if ctx.llm:
+        text = ctx.tools.run("read_document", document_id=doc["id"])["text"]
+        try:
+            ai, dropped = ai_requirements(ctx.llm, text)
+        except ProviderError as e:
+            log_activity(ctx.db, job_id=ctx.job.id, step_id=ctx.step.id, category="error", status="info",
+                         action="AI requirement reader unavailable - used the rules reader", error_details=str(e))
+            assumptions.append("The AI model was unavailable, so requirements were read by Amber's rules.")
+        else:
+            reqs, xc = with_second_opinion(ai, rules)
+            conflicts, mode = xc["conflicts"], "ai"
+            log_activity(ctx.db, job_id=ctx.job.id, step_id=ctx.step.id, category="verify", specialist="document",
+                         action=f"Second opinion: the rules reader agreed on {xc['agreed']} requirement(s), "
+                                f"disagreed on {len(conflicts)}, and found {len(xc['rules_only'])} the AI missed",
+                         output_summary="; ".join(conflicts)[:240])
+            if dropped:
+                log_activity(ctx.db, job_id=ctx.job.id, step_id=ctx.step.id, category="verify", status="info",
+                             specialist="document", action=f"Dropped {len(dropped)} AI requirement(s) whose quote "
+                             "is not on the cited page", error_details="; ".join(dropped)[:500])
+    if mode == "rules":
+        assumptions.append("Requirements were read by Amber's general rules (numbers with units, 'minimum'/"
+                           "'maximum' wording, named standards).")
+    assumed = [r for r in reqs if not r.get("explicit_op", True)]
+    if assumed:
+        assumptions.append("No 'minimum'/'maximum' wording for: " + "; ".join(
+            f"{r['label']} (read as {describe(r)})" for r in assumed[:8]) + ". Amber used the usual engineering "
+            "reading (ratings are minimums, voltage and frequency must match) - please confirm.")
+    assumptions.append("Requirements were read from the specification text; drawings were not checked.")
+
+    evidence = [evidence_ref("document", doc["id"], r["label"], doc["filename"], page=r["page"], quote=r["quote"],
+                             grounded=True) for r in reqs]
+    agreed = len(reqs) - len(conflicts) - sum(1 for r in reqs if r.get("cross_check"))
+    return SpecialistResult(
+        status="completed" if reqs else "partial",
+        summary=f"Found '{doc['title']}' and extracted {len(reqs)} measurable requirements, each cited by page and "
+                f"quote" + (f" ({len(conflicts)} disagreement(s) between the AI and the rules reader)."
+                            if conflicts else "."),
+        findings=[{"label": r["label"], "detail": f"{describe(r)} — p.{r['page']}: \"{r['quote']}\""
+                   + (" (found only by the rules reader)" if r.get("cross_check") else "")} for r in reqs]
+                 + [{"label": "Dropped", "detail": f"AI item not used: {d}"} for d in dropped],
+        evidence=evidence, conflicts=conflicts, assumptions=assumptions,
+        missing_information=[] if reqs else [f"Measurable requirements in {doc['filename']}"],
+        data={"requirements": reqs, "spec_document": doc, "mode": mode, "dropped": dropped, "dropped_citations": dropped,
+              "agreed": max(agreed, 0), "needs_human": bool(conflicts) or not reqs},
+    )
 
 
 AI_SYSTEM = ("You answer questions for a construction project manager using ONLY the documents provided. "

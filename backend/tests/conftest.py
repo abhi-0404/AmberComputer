@@ -10,12 +10,23 @@ import sys
 import tempfile
 from pathlib import Path
 
+from dotenv import dotenv_values  # comes with pydantic-settings
+
+# Real keys are read BEFORE they are blanked below, and only `live` tests use them.
+_ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
+_file_env = dotenv_values(_ENV_FILE) if _ENV_FILE.exists() else {}
+LIVE_KEYS = {p: os.environ.get(f"{p.upper()}_API_KEY") or _file_env.get(f"{p.upper()}_API_KEY") or ""
+             for p in ("anthropic", "openai", "gemini")}
+LIVE_CHOICE = (os.environ.get("LLM_PROVIDER") or _file_env.get("LLM_PROVIDER") or "",
+               os.environ.get("LLM_MODEL") or _file_env.get("LLM_MODEL") or "")
+
 TMP = Path(tempfile.mkdtemp(prefix="amber-tests-"))
 os.environ.update({
     "AMBER_DATA_DIR": str(TMP),
     "DATABASE_URL": f"sqlite:///{(TMP / 'test.db').as_posix()}",
     "DEMO_MODE": "true",
     "STEP_DELAY_SECONDS": "0",  # no pauses between steps in tests
+    "SCHEDULER_TICK_SECONDS": "0",  # no background scheduler: tests call tick() with a frozen clock
     "LLM_PROVIDER": "demo",
     "GEMINI_API_KEY": "", "OPENAI_API_KEY": "", "ANTHROPIC_API_KEY": "",  # never call a real AI in tests
 })
@@ -58,9 +69,80 @@ def client(_app):
     from app.reset_demo import main as reset
     from app.tools import faults
 
+    from app.ai.providers import set_provider_override
+
     reset()
     faults._pending.clear()
+    set_provider_override(None)  # safety net: no fake model can leak in from an earlier test
     return _app
+
+
+# ---------------------------------------------------------------- Phase 0 harness
+def live_skip_reason(keys: dict[str, str]) -> str | None:
+    """Why a `live` test cannot run (None = it can)."""
+    if any(keys.values()):
+        return None
+    return "live test: add an API key (ANTHROPIC/OPENAI/GEMINI_API_KEY) to backend/.env to run it"
+
+
+def pytest_collection_modifyitems(config, items):
+    reason = live_skip_reason(LIVE_KEYS)
+    if reason:
+        for item in items:
+            if "live" in item.keywords:
+                item.add_marker(pytest.mark.skip(reason=reason))
+
+
+@pytest.fixture
+def live_provider():
+    """A REAL model (costs money). Uses LLM_PROVIDER/LLM_MODEL from .env if set, else the first key found."""
+    from app.ai.providers import ADAPTERS
+    from app.services.settings import DEFAULT_MODELS
+
+    name = LIVE_CHOICE[0] if LIVE_KEYS.get(LIVE_CHOICE[0]) else next(p for p, k in LIVE_KEYS.items() if k)
+    model = LIVE_CHOICE[1] if name == LIVE_CHOICE[0] and LIVE_CHOICE[1] else DEFAULT_MODELS[name]
+    return ADAPTERS[name](model, LIVE_KEYS[name])
+
+
+@pytest.fixture
+def fake_llm():
+    """`fake = fake_llm([reply1, reply2, ...])` makes ALL of Amber use a scripted FakeLLM for this test."""
+    from app.ai.fake import FakeLLM
+    from app.ai.providers import set_provider_override
+
+    def install(script):
+        fake = FakeLLM(script)
+        set_provider_override(fake)
+        return fake
+
+    yield install
+    set_provider_override(None)  # always undone, even if the test fails
+
+
+class _FrozenClock:
+    def __init__(self, factory, start):
+        self._factory, self.start = factory, start
+
+    def tick(self, days: int = 0, **kw) -> None:
+        from datetime import timedelta
+        self._factory.tick(timedelta(days=days, **kw))
+
+    def move_to(self, when) -> None:
+        self._factory.move_to(when)
+
+
+@pytest.fixture
+def frozen_clock():
+    """Fixes "today" for the whole app (every `date.today()` / `datetime.now()`), starting at the real
+    current date so the seeded demo data still makes sense. Move it with .tick(days=3).
+    Ask for it BEFORE `client` if the demo data should be seeded on the frozen day too."""
+    from datetime import date
+
+    from freezegun import freeze_time
+
+    start = date.today()
+    with freeze_time(start, tick=False) as factory:
+        yield _FrozenClock(factory, start)
 
 
 # ---------------------------------------------------------------- helpers
@@ -77,6 +159,16 @@ def job(client, job_id: str) -> dict:
 
 def pending_approvals(client, job_id: str) -> list[dict]:
     return [a for a in client.get("/api/approvals?status=pending").json() if a["job_id"] == job_id]
+
+
+def answer_questions(client, job_id: str, answer: str = "Continue with what you have.", proceed: bool = True) -> dict:
+    """Phase 5: Amber asked because it was not sure enough. Answer every open question; return the job."""
+    qs = [q for q in client.get("/api/clarifications?status=pending").json() if q["job_id"] == job_id]
+    assert qs, "expected Amber to have asked a question"
+    for q in qs:
+        r = client.post(f"/api/clarifications/{q['id']}/answer", json={"answer": answer, "proceed": proceed})
+        assert r.status_code == 200, r.text
+    return job(client, job_id)
 
 
 def approve_all(client, job_id: str) -> None:

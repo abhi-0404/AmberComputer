@@ -1,0 +1,54 @@
+{
+  "_about": "Domain knowledge as DATA, not code. Add a scale or a synonym here; no Python changes needed.",
+  "scales": {
+    "form_of_separation": {
+      "label": "Form of separation",
+      "pattern": "\\bform(?:\\s+of\\s+separation)?\\s*:?\\s+(1|2a|2b|3a|3b|4a|4b)\\b",
+      "order": ["1", "2a", "2b", "3a", "3b", "4a", "4b"],
+      "default_operator": ">="
+    },
+    "ip_rating": {
+      "label": "Enclosure protection (IP)",
+      "pattern": "\\bIP\\s?(\\d{2})\\b",
+      "compare": "digits",
+      "prefix": "IP",
+      "default_operator": ">="
+    },
+    "nema_enclosure": {
+      "label": "NEMA enclosure type",
+      "pattern": "\\bNEMA\\s+(1|3R|4|4X|12)\\b",
+      "order": ["1", "12", "3R", "4", "4X"],
+      "prefix": "NEMA ",
+      "default_operator": ">="
+    },
+    "accuracy_class": {
+      "label": "Meter accuracy class",
+      "pattern": "\\bclass\\s+(0\\.2S|0\\.5S|0\\.2|0\\.5|1|2)\\b",
+      "order": ["2", "1", "0.5", "0.5S", "0.2", "0.2S"],
+      "prefix": "class ",
+      "default_operator": ">="
+    }
+  },
+  "standards_pattern": "\\b(IEC|EN|UL|NFPA|ASHRAE|IEEE|ANSI|BS|ISO|AHRI|NEMA\\s+[A-Z]{2})\\s?(\\d+(?:\\.\\d+)*(?:[-/]\\d+)*)",
+  "_unworded_about": "When the text gives NO 'minimum'/'maximum' wording, this is the usual engineering reading. Both readers (rules and AI) use it, and the result is marked as an assumption.",
+  "unworded_operator": {"current": ">=", "apparent_power": ">=", "power": ">=", "voltage": "=", "frequency": "="},
+  "min_cues": ["minimum", "min.", "at least", "not less than", "no less than", "or more", "or greater",
+               "or higher", "or better", "shall exceed", ">=", "≥"],
+  "max_cues": ["maximum", "max.", "not exceed", "not to exceed", "no more than", "not more than", "no later than",
+               "within", "or less", "or lower", "up to", "budget", "<=", "≤"],
+  "label_stopwords": ["the", "a", "an", "of", "for", "to", "with", "is", "be", "shall", "must", "and", "on", "in",
+                      "at", "by", "rated", "rating", "ratings", "required", "requirement", "nominal", "approx",
+                      "approximately", "each", "all", "per", "unit", "than", "not", "no", "less", "more", "later",
+                      "minimum", "maximum", "min", "max", "least"],
+  "synonyms": [
+    ["delivery", "lead", "leadtime", "ship", "shipping", "dispatch"],
+    ["price", "budget", "cost", "amount", "total", "sum"],
+    ["warranty", "guarantee", "defects"],
+    ["busbar", "bus", "busbars"],
+    ["withstand", "short", "circuit", "fault", "icw"],
+    ["capacity", "cooling", "duty"],
+    ["efficiency", "cop", "eer"],
+    ["noise", "sound", "pressure level"],
+    ["impedance", "uk", "z"]
+  ]
+}

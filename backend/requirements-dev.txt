@@ -1,3 +1,7 @@
 # Only needed to run the automated tests:  pytest
 -r requirements.txt
 pytest>=8.0
+pytest-asyncio>=0.24          # async tests (the MCP client in Phase 1 is async)
+pytest-cov>=5.0               # coverage: which lines the tests actually run
+hypothesis>=6.100             # property-based tests: checks a rule on many generated inputs
+freezegun>=1.5                # fixes "today" during a test (pure Python - nothing for Windows to block)

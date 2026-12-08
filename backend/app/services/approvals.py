@@ -10,6 +10,7 @@ from app.models import ApprovalRequest, Job, JobStep
 from app.models.common import utcnow
 from app.services.journal import add_event, log_activity
 from app.services.notify import notify
+from app.services.approvers import view as approvers_view
 from app.simulation.clock import current_day
 
 
@@ -22,6 +23,8 @@ def request_approval(db: Session, job: Job, step: JobStep, proposal: dict) -> tu
                         created_sim_day=current_day(db), **proposal)
     db.add(a)
     db.flush()
+    from app.services.approvers import assign  # the PM, or the delegate while the PM is on leave
+    assign(db, a)
     add_event(db, job.id, "approval_requested", f"Amber needs your approval: {a.title}.", step.id, {"approval_id": a.id})
     log_activity(db, job_id=job.id, step_id=step.id, action_id=a.id, action=f"Requested approval: {a.title}",
                  category="approval", specialist=step.specialist, approval_status="pending", status="waiting")
@@ -71,3 +74,34 @@ def decide(db: Session, approval_id: str, decision: str, *, note: str | None, co
     if still_pending:
         job.status_message = f"Waiting for your decision on {still_pending} more approval(s)."
     return a, None
+
+
+# ---------------------------------------------------------------- shared by the REST API and the MCP server
+def approval_view(db: Session, a: ApprovalRequest) -> dict:
+    job = db.get(Job, a.job_id)
+    step = db.get(JobStep, a.step_id) if a.step_id else None
+    return {
+        "id": a.id, "job_id": a.job_id, "job_title": job.title if job else None,
+        "project_id": a.project_id, "project_name": job.project.name if job else None,
+        "step_title": step.title if step else None, "action_type": a.action_type, "title": a.title,
+        "description": a.description, "reason": a.reason, "target": a.target,
+        "proposed_changes": a.proposed_changes, "evidence": a.evidence, "is_irreversible": a.is_irreversible,
+        "status": a.status, "decided_by": a.decided_by, "decided_at": a.decided_at, "decision_note": a.decision_note,
+        "executed_at": a.executed_at, "created_at": a.created_at, "is_demo": job.is_demo if job else False,
+        **approvers_view(db, a),
+    }
+
+
+def decide_and_continue(db: Session, approval_id: str, decision: str, *, note: str | None,
+                        confirm_irreversible: bool, user_id: str) -> tuple[dict, bool]:
+    """Record the decision, then let the job continue (the job performs the approved action itself, once).
+    Returns (approval view, job_resumed). Raises LookupError / DecisionError like `decide`."""
+    from app.workers import worker  # avoid an import cycle
+
+    a, continue_job = decide(db, approval_id, decision, note=note,
+                             confirm_irreversible=confirm_irreversible, user_id=user_id)
+    db.commit()
+    if continue_job:
+        worker.submit(continue_job)
+    db.refresh(a)
+    return approval_view(db, a), bool(continue_job)

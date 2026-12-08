@@ -36,6 +36,14 @@ class Settings(BaseSettings):
     # The work itself is real; this only paces it. Set 0 for full speed.
     step_delay_seconds: float = 1.0
     max_step_attempts: int = 2
+    # How often the background scheduler wakes up (seconds). 0 = no scheduler thread (tests call tick()).
+    scheduler_tick_seconds: float = 5.0
+
+    # Specialists that run as a separate service (python -m app.remote.server). Empty = run them
+    # in-process through the same contract check. See app/remote/client.py.
+    specialist_service_url: str = ""
+    specialist_timeout: float = 5.0   # seconds to wait for one answer
+    specialist_attempts: int = 3      # tries before Amber gives up and asks a person
 
     @property
     def cors_origin_list(self) -> list[str]:

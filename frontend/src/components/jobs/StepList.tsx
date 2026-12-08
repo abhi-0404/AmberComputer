@@ -5,16 +5,39 @@ import { Badge, StatusBadge } from "../ui/Badge";
 import { Disclosure } from "./Disclosure";
 import { StepIcon } from "./StepIcon";
 
+/** Evidence: a cited passage (page + exact quote) is shown as a quote block; other records as chips. */
 export function EvidenceList({ items }: { items: Evidence[] }) {
   if (!items.length) return null;
+  const quoted = items.filter((e) => e.quote);
+  const plain = items.filter((e) => !e.quote);
   return (
-    <div className="flex flex-wrap gap-1.5">
-      {items.map((e, i) => (
-        <span key={`${e.type}${e.id}${i}`} title={e.source}
-              className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[11px] text-muted">
-          <FileSearch size={12} className="text-ai" /> {e.label}
-        </span>
-      ))}
+    <div className="space-y-1.5">
+      {quoted.length > 0 && (
+        <ul className="space-y-1.5">
+          {quoted.map((e, i) => (
+            <li key={`${e.type}${e.id}${e.page}${i}`}
+                className="min-w-0 rounded-md border border-line bg-surface px-2 py-1.5 text-[11px] text-muted">
+              <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                <FileSearch size={12} className="shrink-0 text-ai" />
+                <span className="font-medium text-ink">{e.label}</span>
+                <span className="break-all">{e.source}{e.page ? ` · p.${e.page}` : ""}</span>
+                {e.grounded && <span className="text-ok" title="The quote was found on this page">✓ checked</span>}
+              </p>
+              <blockquote className="mt-0.5 break-words border-l-2 border-ai/40 pl-2 italic">“{e.quote}”</blockquote>
+            </li>
+          ))}
+        </ul>
+      )}
+      {plain.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {plain.map((e, i) => (
+            <span key={`${e.type}${e.id}${i}`} title={e.source}
+                  className="inline-flex max-w-full items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[11px] text-muted">
+              <FileSearch size={12} className="shrink-0 text-ai" /> <span className="truncate">{e.label}</span>
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -56,6 +79,21 @@ function StepDetails({ step }: { step: JobStep }) {
       <Section icon={Lightbulb} title="Recommendations" tone="text-accent" items={r.recommendations} />
       <Section icon={HelpCircle} title="Missing information (not assumed)" tone="text-wait" items={r.missing_information} />
       <Section icon={AlertTriangle} title="Assumptions" tone="text-muted" items={r.assumptions} />
+      {typeof r.confidence === "number" && (
+        <div>
+          <p className="mb-1 text-xs font-semibold text-ink">Why Amber is {Math.round(r.confidence * 100)}% sure</p>
+          {r.confidence_reasons && r.confidence_reasons.length > 0 ? (
+            <ul className="space-y-0.5 text-xs text-muted">
+              {r.confidence_reasons.map((c, i) => (
+                <li key={i}><span className="text-ink">{c.signal === "person" ? "✓" : `×${c.effect.toFixed(2)}`}</span> {c.detail}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-muted">Nothing lowered it: every finding has a source and nothing is missing.
+              Amber never claims 100%.</p>
+          )}
+        </div>
+      )}
 
       {step.evidence.length > 0 && (
         <div>
@@ -81,7 +119,7 @@ function StepDetails({ step }: { step: JobStep }) {
       )}
       <p className="text-[11px] text-muted">
         Tools: {step.tools.length ? step.tools.join(", ") : "none"} · Attempts: {step.attempts}
-        {r.confidence !== undefined && ` · Confidence: ${Math.round(r.confidence * 100)}%`}
+        {typeof r.confidence === "number" && ` · Confidence: ${Math.round(r.confidence * 100)}%`}
       </p>
     </div>
   );

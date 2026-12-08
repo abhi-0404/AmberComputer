@@ -14,6 +14,7 @@ const FILTERS = [
   { key: "in_progress", label: "In Progress" },
   { key: "waiting_approval", label: "Waiting for Approval" },
   { key: "waiting_response", label: "Waiting for Response" },
+  { key: "waiting_input", label: "Waiting for Your Answer" },
   { key: "paused", label: "Paused" },
   { key: "failed", label: "Failed" },
   { key: "completed", label: "Completed" },

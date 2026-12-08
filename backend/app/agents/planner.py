@@ -53,6 +53,14 @@ def _days_threshold(text: str) -> int | None:
     return int(tok) if tok.isdigit() else NUMBER_WORDS.get(tok)
 
 
+def clean_package(raw: object) -> str | None:
+    """The AI's package name, made safe: letters and SINGLE spaces only ("415 V switchgear" -> "v switchgear").
+    Spaces must survive: gluing the words ("vswitchgear") matched no bid (found by AmberBench, Phase 7)."""
+    if not isinstance(raw, str):
+        return None
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z]", " ", raw.lower())).strip()[:40] or None
+
+
 def _package(text: str) -> str | None:
     m = re.search(r"([a-z]+)\s+(?:procurement|quotations?|quotes?|bids?|tenders?|offers?|package|specifications?)", text)
     if m and m.group(1) not in {"supplier", "the", "compare", "review", "all", "our", "technical", "vendor"}:
@@ -61,6 +69,53 @@ def _package(text: str) -> str | None:
         if word in text:
             return word
     return None
+
+
+MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov",
+                                      "dec"], 1)}
+_DATE = (r"(\d{4}-\d{2}-\d{2}|\d{1,2}(?:st|nd|rd|th)?\s+[a-z]{3,9},?\s+\d{4}|[a-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?,?"
+         r"\s+\d{4})")
+_CURRENCY = {"$": "USD", "us$": "USD", "usd": "USD", "€": "EUR", "eur": "EUR", "£": "GBP", "gbp": "GBP",
+             "₹": "INR", "inr": "INR", "rs": "INR", "rs.": "INR"}
+_SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "lakh": 1e5, "crore": 1e7}
+
+
+def _parse_date(text: str) -> date | None:
+    text = text.strip().lower().replace(",", "")
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            return date.fromisoformat(text)
+        parts = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", text).split()
+        if parts[0].isdigit():  # 15 march 2027
+            d, m, y = parts
+        else:                   # march 15 2027
+            m, d, y = parts
+        return date(int(y), MONTHS[m[:3]], int(d))
+    except (ValueError, KeyError, IndexError):
+        return None
+
+
+def parse_goal(instruction: str) -> dict:
+    """Goal words in an instruction -> plan parameters. Only what is really written; nothing is guessed.
+    'Get the 480 V switchgear package ordered by 2027-03-15 within budget USD 420,000' ->
+    {order_by: '2027-03-15', budget: 420000.0, currency: 'USD', voltage_v: 480.0}"""
+    text, goal = instruction.lower(), {}
+    m = re.search(r"\border(?:ed)?\b[^.;]{0,60}?\bby\s+" + _DATE, text)
+    if m and (d := _parse_date(m.group(1))):
+        goal["order_by"] = d.isoformat()
+    m = re.search(r"\b(?:deliver(?:ed|y)?|on site|arrive[sd]?)\b[^.;]{0,40}?\bby\s+" + _DATE, text)
+    if m and (d := _parse_date(m.group(1))):
+        goal["need_by"] = d.isoformat()
+    m = re.search(r"\b(?:budget(?:\s+of)?|within|under|not exceeding|max(?:imum)?(?:\s+of)?)\s+(?:a\s+)?"
+                  r"(?:budget\s+(?:of\s+)?)?(us\$|usd|eur|gbp|inr|rs\.?|[$€£₹])\s?(\d[\d,]*(?:\.\d+)?)\s*"
+                  r"(k|thousand|million|m|lakh|crore)?\b", text)
+    if m:
+        goal["budget"] = float(m.group(2).replace(",", "")) * _SCALE.get(m.group(3) or "", 1)
+        goal["currency"] = _CURRENCY[m.group(1)]
+    m = re.search(r"\b(\d+(?:\.\d+)?)\s?(kv|v)\b", text)
+    if m and goal:  # a voltage only matters as part of a goal
+        goal["voltage_v"] = float(m.group(1)) * (1000 if m.group(2) == "kv" else 1)
+    return goal
 
 
 def _title(instruction: str) -> str:
@@ -133,6 +188,17 @@ def build_plan(picked: Picked, *, instruction: str, project_name: str, deadline:
 
     if attachments:
         pick("review_attachments", "You attached files to this job.", document_ids=[a["id"] for a in attachments])
+
+    # A GOAL ("ordered by <date> within budget <X>") -> the whole procurement flow, up to a PO draft
+    goal = parse_goal(instruction)
+    if goal and (package or "compare_quotations" in picked):
+        pick("compare_quotations", "Your goal needs the supplier offers compared.", package=package)
+        pick("purchase_recommendation", "Your goal needs one offer chosen.", package=package, **goal)
+        if goal.get("order_by") or goal.get("need_by"):
+            pick("check_lead_times", "You gave a date, so each offer's delivery date is checked.", package=package,
+                 **goal)
+        if _has(text, r"\border(?:ed)?\b", r"\bbuy\b", r"\bprocure", r"\bpurchase order"):
+            pick("draft_purchase_order", "You asked for the package to be ordered.", package=package, **goal)
     understood = any(k != "review_attachments" for k in picked)
     if not understood and not attachments:
         pick("search_project_records", "Amber has no dedicated capability for this yet, so it starts by "
@@ -172,8 +238,16 @@ def build_plan(picked: Picked, *, instruction: str, project_name: str, deadline:
         constraints.append(f"Finish by {deadline.isoformat()}")
     if attachments:
         constraints.append(f"Use the {len(attachments)} attached file(s)")
+    if goal.get("budget"):
+        constraints.append(f"Budget: {goal['currency']} {goal['budget']:,.0f}")
+    if goal.get("order_by"):
+        constraints.append(f"Order placed by {goal['order_by']}")
+    if goal.get("need_by"):
+        constraints.append(f"Delivered by {goal['need_by']}")
     if "draft_vendor_emails" in picked:
         constraints.append("No email is sent without your approval")
+    if "draft_purchase_order" in picked:
+        constraints.append("No purchase order is placed without your approval")
     constraints.append("Use only project records - never invent missing information")
 
     missing = list(extra_missing or [])
@@ -193,8 +267,11 @@ def build_plan(picked: Picked, *, instruction: str, project_name: str, deadline:
     understanding = understanding or (
         f"You want Amber to {plain[:1].lower()}{plain[1:]} for {project_name}. "
         f"Amber will do this in {len(steps)} steps"
-        + (", asking for your approval before anything is sent." if "draft_vendor_emails" in picked else ".")
+        + (", asking for your approval before anything is sent." if "draft_vendor_emails" in picked else
+           ", asking for your approval before anything is ordered." if "draft_purchase_order" in picked else ".")
     )
+    if goal and "draft_purchase_order" in picked and not goal.get("budget"):
+        missing.append("No budget given - Amber will use the budget in the specification, if it states one.")
     return PlanDraft(title or _title(instruction), understanding, objectives, constraints, missing, steps, planner)
 
 
@@ -206,12 +283,29 @@ def plan_instruction(instruction: str, project_name: str, deadline: date | None 
                       threshold=threshold, package=package, attachments=attachments)
 
 
+_CONDITION = re.compile(r"\b(?:(?:more|less|fewer|greater|longer|shorter) than|at (?:least|most)|over|under|"
+                        r"top|above|below)\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b[^.?!,;]{0,20}",
+                        re.I)
+_TAKES_A_NUMBER = ("find_overdue_submittals", "draft_purchase_order", "purchase_recommendation", "investigate")
+
+
+def unapplied_condition(instruction: str, picked: dict) -> str | None:
+    """A numeric condition in the question ("more than 10 days") that no chosen skill can apply, or None.
+    Only these skills take a number; e.g. the delivery review lists EVERY delay and cannot filter."""
+    m = _CONDITION.search(instruction)
+    if not m or any(k in picked for k in _TAKES_A_NUMBER):
+        return None
+    return m.group(0).strip()
+
+
 # ---------------------------------------------------------------- AI planner
 PLANNER_SYSTEM = (
     "You are the planning module of Amber Computer, an AI construction project engineer. "
     "Choose which capabilities (skills) are needed to complete the user's instruction. You may ONLY use skill "
     "keys from the list provided - never invent skills. If the instruction needs something no skill provides, "
-    "say so in missing_information instead of guessing. Never invent project facts."
+    "say so in missing_information instead of guessing. Never invent project facts. "
+    "If no specific skill answers the question (e.g. cross-checking two tables, a custom summary, a look-ahead), "
+    "choose `investigate` - the Analyst Agent then works it out from the records with tools."
 )
 
 
@@ -248,8 +342,7 @@ def plan_with_llm(provider, instruction: str, project_name: str, deadline: date 
     params = data.get("parameters") or {}
     raw_t = params.get("min_days_overdue")
     threshold = int(raw_t) if isinstance(raw_t, (int, float)) and 0 <= raw_t <= 365 else None
-    raw_p = params.get("package")
-    package = (re.sub(r"[^a-z]", "", raw_p.lower())[:30] or None) if isinstance(raw_p, str) else None
+    package = clean_package(params.get("package"))
     if "find_overdue_submittals" in picked:
         picked["find_overdue_submittals"][0]["min_days_overdue"] = (
             threshold if threshold is not None else default_overdue_days)
@@ -259,6 +352,10 @@ def plan_with_llm(provider, instruction: str, project_name: str, deadline: date 
     if "search_project_records" in picked:
         picked["search_project_records"][0]["query"] = instruction
 
+    condition = unapplied_condition(instruction, picked)
+    if condition:  # found by live AmberBench: "slipped by more than 10 days" was answered with ALL slipped deliveries
+        picked["investigate"] = ({}, f"Your question has a condition (\"{condition}\") that the other steps "
+                                     "cannot apply, so the Analyst Agent applies it to the records.")
     extra = [str(m)[:200] for m in (data.get("missing_information") or []) if m][:5]
     if rejected:
         extra.append(f"The AI suggested unknown skills that were ignored: {', '.join(rejected[:3])}.")

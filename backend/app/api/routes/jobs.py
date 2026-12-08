@@ -8,8 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal, get_db
-from app.models import Job, JobEvent, Project, ProjectDocument
+from app.models import Job, JobEvent
 from app.schemas.job import JobCreate
+from app.services import jobs as jobs_service
 from app.services.job_views import job_detail, job_summary
 from app.services.journey import build_journey
 from app.services.journal import add_event, log_activity, save_checkpoint
@@ -22,7 +23,8 @@ FILTERS = {
     "in_progress": ("planning", "in_progress"),
     "waiting_approval": ("waiting_approval",),
     "waiting_response": ("waiting_response",),
-    "waiting": ("waiting_approval", "waiting_response"),
+    "waiting_input": ("waiting_input",),
+    "waiting": ("waiting_approval", "waiting_response", "waiting_input"),
     "paused": ("paused",),
     "failed": ("failed", "blocked"),
     "completed": ("completed",),
@@ -38,23 +40,13 @@ def _get(db: Session, job_id: str) -> Job:
 
 @router.post("", status_code=201)
 def create_job(body: JobCreate, db: Session = Depends(get_db)) -> dict:
-    project = db.get(Project, body.project_id)
-    if not project:
-        raise HTTPException(404, "Project not found")
-    # attachments must be real documents of THIS project (never trust ids from the browser blindly)
-    found = set(db.scalars(select(ProjectDocument.id).where(ProjectDocument.id.in_(body.attachment_ids),
-                                                            ProjectDocument.project_id == project.id)))
-    if missing := [i for i in body.attachment_ids if i not in found]:
-        raise HTTPException(422, f"Attachment(s) not found in this project: {', '.join(missing)}")
-    job = Job(project_id=project.id, title=body.instruction[:70], instruction=body.instruction,
-              deadline=body.deadline, created_by="usr_demo", status="planning", is_demo=project.is_demo,
-              attachment_ids=body.attachment_ids, status_message="Amber is about to read your request.")
-    db.add(job)
-    db.flush()
-    log_activity(db, job_id=job.id, action="Job created from your instruction", category="system",
-                 input_summary=body.instruction)
-    db.commit()
-    worker.submit(job.id)  # runs in the background - this request returns now
+    try:
+        job = jobs_service.create_job(db, instruction=body.instruction, project_id=body.project_id,
+                                      deadline=body.deadline, attachment_ids=body.attachment_ids)
+    except LookupError:
+        raise HTTPException(404, "Project not found") from None
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
     return job_summary(job)
 
 
@@ -85,7 +77,7 @@ def get_journey(job_id: str, db: Session = Depends(get_db)) -> dict:
 @router.post("/{job_id}/pause")
 def pause_job(job_id: str, db: Session = Depends(get_db)) -> dict:
     job = _get(db, job_id)
-    if job.status not in ("planning", "in_progress", "waiting_approval", "waiting_response"):
+    if job.status not in ("planning", "in_progress", "waiting_approval", "waiting_response", "waiting_input"):
         raise HTTPException(409, f"A job that is '{job.status}' cannot be paused.")
     job.status = "paused"
     job.status_message = "Paused by you. Amber will finish its current action, then wait."

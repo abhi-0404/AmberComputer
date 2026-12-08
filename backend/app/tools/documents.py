@@ -4,6 +4,9 @@ import re
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.extraction.compare import check
+from app.extraction.offers import commercial, rules_offer
+from app.extraction.requirements import describe, rules_requirements
 from app.models import ProjectDocument
 from app.tools.runner import tool
 
@@ -48,31 +51,40 @@ def read_document(db: Session, project_id: str, document_id: str) -> dict:
             "_message": f"Read document '{d.title}'"}
 
 
-# Patterns that pull measurable requirements out of specification text.
-_SPEC_PATTERNS = {
-    "busbar_a": (r"busbar\s+(\d{3,5})\s*a", int, "Main busbar rating (A)", "min"),
-    "short_circuit_ka": (r"(\d{2,3})\s*ka", int, "Short-circuit withstand (kA)", "min"),
-    "form": (r"form of separation\s+(\d[a-z])", str, "Form of separation", "min_form"),
-    "ip": (r"\b(ip\d{2})\b", str, "Enclosure protection", "min_ip"),
-    "iec_61439_type_tested": (r"(type-tested to iec 61439)", lambda _: True, "Type-tested to IEC 61439-2", "true"),
-    "warranty_months": (r"warranty:?\s*(\d{1,2})\s*months", int, "Warranty (months)", "min"),
-    "delivery_weeks": (r"no later than\s+(\d{1,2})\s*weeks", int, "Delivery after PO (weeks)", "max"),
-    "budget": (r"budget:?\s*usd\s*([\d,]+)", lambda s: int(s.replace(",", "")), "Budget (USD)", "max"),
-}
-
-
-@tool("extract_spec_requirements", "Extract measurable requirements from a specification", "document")
-def extract_spec_requirements(db: Session, project_id: str, document_id: str) -> dict:
+def _doc(db: Session, project_id: str, document_id: str) -> ProjectDocument:
     d = db.get(ProjectDocument, document_id)
     if not d or d.project_id != project_id:
         raise ValueError(f"Document {document_id} not found in this project")
-    text = d.content_text.lower()
-    reqs = []
-    for key, (pattern, cast, label, rule) in _SPEC_PATTERNS.items():
-        m = re.search(pattern, text)
-        if m:
-            reqs.append({"key": key, "label": label, "value": cast(m.group(1)), "rule": rule,
-                         "quote": d.content_text[max(0, m.start() - 10): m.end() + 10].strip()})
-    return {"document": _doc_ref(d), "requirements": reqs,
-            "_summary": f"Extracted {len(reqs)} requirements from {d.filename}",
+    return d
+
+
+@tool("extract_spec_requirements",
+      "Extract measurable requirements from a specification or datasheet (any trade), each with its page and "
+      "exact quote", "document")
+def extract_spec_requirements(db: Session, project_id: str, document_id: str) -> dict:
+    """The general rules reader - no trade-specific patterns. (An AI reader, when configured, runs in the
+    Document Intelligence Agent and this reader becomes its second opinion.)"""
+    d = _doc(db, project_id, document_id)
+    reqs = rules_requirements(d.content_text)
+    return {"document": _doc_ref(d), "requirements": reqs, "unreadable": not d.content_text.strip(),
+            "warning": (d.meta or {}).get("warning"),
+            "_summary": f"Extracted {len(reqs)} requirements from {d.filename}, each with page and quote",
             "_message": f"Extracted {len(reqs)} measurable requirements from '{d.title}'"}
+
+
+@tool("check_offer_against_spec",
+      "Read a quotation/offer document and check what it offers against a specification's requirements "
+      "(each offered value is quoted with its page; values not stated are 'unknown', not 'fail')", "document")
+def check_offer_against_spec(db: Session, project_id: str, document_id: str, spec_document_id: str) -> dict:
+    bid, spec = _doc(db, project_id, document_id), _doc(db, project_id, spec_document_id)
+    reqs = rules_requirements(spec.content_text)
+    offers = rules_offer(bid.content_text, reqs)
+    checks = [{"requirement": r["label"], "key": r["key"], "required": describe(r), "offered": offers[r["key"]],
+               **check(r, offers[r["key"]])} for r in reqs]
+    terms = commercial(bid.content_text)
+    fails = sum(c["result"] == "fail" for c in checks)
+    unknown = sum(c["result"] == "unknown" for c in checks)
+    return {"offer_document": _doc_ref(bid), "spec_document": _doc_ref(spec), "commercial": terms, "checks": checks,
+            "_summary": f"{len(checks)} requirements: {len(checks) - fails - unknown} met, {fails} not met, "
+                        f"{unknown} not stated",
+            "_message": f"Checked '{bid.title}' against '{spec.title}'"}

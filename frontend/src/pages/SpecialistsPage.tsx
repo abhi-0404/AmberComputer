@@ -47,7 +47,10 @@ export default function SpecialistsPage() {
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-ai/10 text-ai"><Icon size={19} /></span>
                   <div className="min-w-0 flex-1">
                     <h2 className="font-semibold leading-snug">{s.name}</h2>
-                    <Badge tone={s.status === "working" ? "accent" : "neutral"}>{s.status === "working" ? "Working" : "Idle"}</Badge>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Badge tone={s.status === "working" ? "accent" : "neutral"}>{s.status === "working" ? "Working" : "Idle"}</Badge>
+                      {s.remote && <Badge tone="ai">Separate service · {s.contract}</Badge>}
+                    </div>
                   </div>
                 </div>
                 <p className="mt-3 text-sm text-muted">{s.purpose}</p>

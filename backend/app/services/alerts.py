@@ -11,13 +11,14 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import clock
 from app.models import ApprovalRequest, DeliveryRecord, Submittal
 
 OPEN_SUBMITTAL = {"not_submitted", "revise_resubmit"}
 
 
 def compute_project_alerts(db: Session, project_id: str) -> list[dict]:
-    today = date.today()
+    today = clock.today(db)
     alerts: list[dict] = []
 
     for s in db.scalars(select(Submittal).where(Submittal.project_id == project_id)):

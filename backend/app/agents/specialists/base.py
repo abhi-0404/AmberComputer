@@ -8,6 +8,8 @@ class Specialist:
     name: str = ""
     purpose: str = ""
     capabilities: list[str] = []
+    remote: bool = False  # True = runs in the separate specialist service (app/remote)
+    contract: str | None = None
 
     def supports(self, skill: str) -> bool:
         return hasattr(self, f"skill_{skill}")

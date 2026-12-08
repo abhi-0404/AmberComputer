@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, FolderKanban, Mail, PencilLine, Target, X } from "lucide-react";
+import { AlertTriangle, Check, FolderKanban, Mail, PencilLine, ShoppingCart, Target, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
@@ -9,8 +9,11 @@ import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 
-const STATUS_TONE = { pending: "wait", approved: "ok", executed: "ok", rejected: "err", failed: "err" } as const;
-const STATUS_TEXT = { pending: "Waiting for you", approved: "Approved", executed: "Approved & done", rejected: "Rejected", failed: "Failed" };
+const STATUS_TONE = { pending: "wait", approved: "ok", executed: "ok", rejected: "err", failed: "err", superseded: "neutral" } as const;
+const STATUS_TEXT = {
+  pending: "Waiting for you", approved: "Approved", executed: "Approved & done", rejected: "Rejected", failed: "Failed",
+  superseded: "Out of date (replaced)", // e.g. the vendor changed the price after this was approved
+};
 
 function ProposedChanges({ a }: { a: Approval }) {
   const pc = a.proposed_changes;
@@ -22,6 +25,24 @@ function ProposedChanges({ a }: { a: Approval }) {
           <p><span className="inline-block w-14">Subject</span><span className="text-ink">{pc.subject}</span></p>
         </div>
         <pre className="whitespace-pre-wrap break-words px-4 py-3 font-sans text-xs leading-relaxed text-muted">{pc.body}</pre>
+      </div>
+    );
+  }
+  if (a.action_type === "place_purchase_order" && pc.summary) {
+    return (
+      <div className="space-y-2">
+        <ul className="rounded-lg border border-line bg-surface px-4 py-3 text-xs text-muted">
+          {pc.summary.filter((l) => !l.startsWith("Warning:")).map((l, i) => {
+            const [k, ...v] = l.split(":");
+            return <li key={i}><span className="inline-block w-36 text-muted">{k}</span><span className="text-ink">{v.join(":").trim()}</span></li>;
+          })}
+        </ul>
+        {(pc.warnings ?? []).length > 0 && (
+          <div className="rounded-lg border border-wait/40 bg-wait/5 px-4 py-3 text-xs">
+            <p className="flex items-center gap-1.5 font-semibold text-wait"><AlertTriangle size={13} /> Read before approving</p>
+            <ul className="mt-1.5 list-disc space-y-1 pl-4 text-muted">{pc.warnings!.map((w, i) => <li key={i}>{w}</li>)}</ul>
+          </div>
+        )}
       </div>
     );
   }
@@ -71,7 +92,7 @@ export function ApprovalCard({ a, onDecided }: { a: Approval; onDecided: () => v
     }
   };
 
-  const Icon = a.action_type === "send_email" ? Mail : PencilLine;
+  const Icon = a.action_type === "send_email" ? Mail : a.action_type === "place_purchase_order" ? ShoppingCart : PencilLine;
   const pending = a.status === "pending";
 
   return (
@@ -93,6 +114,12 @@ export function ApprovalCard({ a, onDecided }: { a: Approval; onDecided: () => v
             <span className="inline-flex items-center gap-1"><FolderKanban size={12} />{a.project_name}</span>
             <span className="inline-flex items-center gap-1"><Target size={12} />{a.target}</span>
             <span>Requested {timeAgo(a.created_at)}</span>
+            {a.assigned_to && (
+              <span title={a.assigned_reason ?? undefined}>
+                For <span className="text-ink">{a.assigned_to.name}</span>
+                {a.assigned_reason && ` (${a.assigned_reason})`}
+              </span>
+            )}
             <Link to={`/jobs/${a.job_id}`} className="text-accent hover:underline">{a.job_title}</Link>
           </div>
         </div>

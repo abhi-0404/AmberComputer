@@ -30,9 +30,12 @@ def read_schedule(db: Session, project_id: str) -> dict:
 
 
 @tool("calculate_delay_impact", "Forward-pass the schedule using revised delivery dates", "schedule")
-def calculate_delay_impact(db: Session, project_id: str) -> dict:
+def calculate_delay_impact(db: Session, project_id: str, delivery_dates: dict | None = None) -> dict:
+    """`delivery_dates` {delivery id: ISO date} replaces the recorded dates - e.g. the P80 forecast,
+    to see the schedule in the pessimistic-but-plausible case."""
     acts = _activities(db, project_id)
     deliveries = {d.id: d for d in db.scalars(select(DeliveryRecord).where(DeliveryRecord.project_id == project_id))}
+    override = {k: date.fromisoformat(v) for k, v in (delivery_dates or {}).items()}
     by_code = {a.activity_code: a for a in acts}
 
     new_start: dict[str, date] = {}
@@ -52,8 +55,9 @@ def calculate_delay_impact(db: Session, project_id: str) -> dict:
                 if new_finish[p] + timedelta(days=1) > start:
                     start, reason = new_finish[p] + timedelta(days=1), cause.get(p) or f"predecessor {p}"
             d = deliveries.get(a.depends_on_delivery_id or "")
-            if d and d.status != "delivered" and d.revised_date and d.revised_date > start:
-                start, reason = d.revised_date, f"late delivery: {d.item}"
+            arrives = override.get(d.id, d.revised_date) if d else None
+            if d and d.status != "delivered" and arrives and arrives > start:
+                start, reason = arrives, f"late delivery: {d.item}"
         duration = (a.finish_date - a.start_date).days
         new_start[code], new_finish[code] = start, start + timedelta(days=duration)
         if reason:
@@ -81,3 +85,23 @@ def calculate_delay_impact(db: Session, project_id: str) -> dict:
         "_summary": f"{len(affected)} activities move; end date slips {end_delay} days",
         "_message": f"Recalculated the schedule with revised delivery dates: {len(affected)} activities affected",
     }
+
+
+@tool("forecast_deliveries", "Forecast each open delivery as a range (P50/P80) from the vendor's track record",
+      "schedule")
+def forecast_deliveries(db: Session, project_id: str) -> dict:
+    """Monte Carlo over each vendor's past slips (app/forecast.py), starting from the latest promised date."""
+    from app.forecast import as_json, forecast, vendor_slips
+
+    out = {}
+    for d in db.scalars(select(DeliveryRecord).where(DeliveryRecord.project_id == project_id,
+                                                     DeliveryRecord.status != "delivered")):
+        slips, synthetic = vendor_slips(db, d.purchase_order.vendor_id)
+        out[d.id] = as_json(forecast(d.revised_date or d.planned_date, slips, seed=hash_seed(d.id)), synthetic)
+    return {"forecasts": out, "_summary": f"{len(out)} delivery forecast(s)",
+            "_message": f"Forecast {len(out)} open deliveries as P50/P80 ranges from each vendor's history"}
+
+
+def hash_seed(text: str) -> int:
+    """A stable number from text (Python's hash() changes between runs)."""
+    return sum((i + 1) * ord(c) for i, c in enumerate(text))

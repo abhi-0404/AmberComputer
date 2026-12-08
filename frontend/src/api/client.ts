@@ -1,7 +1,9 @@
 // One place for every call to the backend. Components never call fetch() directly.
 import type {
+  Clarification,
   ActivityPage, AppSettings, Approval, Dashboard, DocumentDetail, DocumentItem, Health, JobDetail, JobListItem,
   Journey, NotificationItem, Project, ProjectDetail, ProjectRecords, SearchResults, SimulationStatus, SpecialistInfo,
+  WorldEventKind,
 } from "./types";
 
 export class ApiError extends Error {
@@ -62,6 +64,11 @@ export const api = {
   decide: (id: string, body: { decision: "approve" | "reject"; note?: string; confirm_irreversible?: boolean }) =>
     post<Approval & { job_resumed: boolean }>(`/approvals/${encodeURIComponent(id)}/decision`, body),
 
+  questions: (status = "pending", jobId?: string) =>
+    request<Clarification[]>(`/clarifications?status=${status}${jobId ? `&job_id=${encodeURIComponent(jobId)}` : ""}`),
+  answerQuestion: (id: string, body: { answer: string; proceed: boolean }) =>
+    post<Clarification & { job_resumed: boolean }>(`/clarifications/${encodeURIComponent(id)}/answer`, body),
+
   activity: (params: Record<string, string | number | undefined>) => {
     const q = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => v !== undefined && v !== "" && q.set(k, String(v)));
@@ -75,6 +82,8 @@ export const api = {
   replyNow: (extId: string) => post<{ happened: string[] }>(`/simulation/responses/${encodeURIComponent(extId)}/reply`),
   startDemoJobs: () => post<{ job_ids: string[] }>("/simulation/demo-jobs"),
   injectFault: (tool_name: string, after = 0) => post<SimulationStatus>("/simulation/faults", { tool_name, after }),
+  worldEvent: (kind: WorldEventKind, values: { percent?: number; days?: number; tool?: string } = {}) =>
+    post<{ happened: string[] }>("/simulation/events", { kind, ...values }),
 
   project: (id: string) => request<ProjectDetail>(`/projects/${encodeURIComponent(id)}`),
   createProject: (body: Record<string, unknown>) => post<ProjectDetail>("/projects", body),

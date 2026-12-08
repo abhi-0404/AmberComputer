@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { ActivityLog } from "../components/jobs/ActivityLog";
 import { Disclosure } from "../components/jobs/Disclosure";
 import { JobActions } from "../components/jobs/JobActions";
+import { QuestionCard } from "../components/questions/QuestionCard";
 import { SpecialistActivity } from "../components/jobs/SpecialistActivity";
 import { StepIcon } from "../components/jobs/StepIcon";
 import { StepList } from "../components/jobs/StepList";
@@ -21,6 +22,9 @@ export default function JobWorkspacePage() {
   const { id } = useParams();
   const { data: job, error, loading, reload } = useApi(() => api.job(id!), [id]);
   const live = useJobStream(id, !!job && ACTIVE_STATUSES.includes(job.status), reload);
+  const waitingInput = job?.status === "waiting_input";
+  const { data: questions, reload: reloadQuestions } = useApi(
+    () => (waitingInput ? api.questions("pending", id) : Promise.resolve([])), [id, waitingInput]);
 
   if (loading && !job) return <LoadingState label="Opening job…" />;
   if (error && !job) return <ErrorState message={error} onRetry={reload} />;
@@ -67,6 +71,14 @@ export default function JobWorkspacePage() {
           </div>
           <ProgressBar value={job.progress} tone={job.status === "completed" ? "bg-ok" : job.status === "failed" ? "bg-err" : "bg-accent"} />
         </div>
+
+        {questions && questions.length > 0 && (
+          <div className="mt-5 space-y-3">
+            {questions.map((q) => (
+              <QuestionCard key={q.id} q={q} showJob={false} onAnswered={() => { reloadQuestions(); reload(); }} />
+            ))}
+          </div>
+        )}
 
         {/* What is Amber doing now? */}
         <div className={`mt-5 flex items-start gap-3 rounded-lg border p-4 ${
@@ -121,7 +133,11 @@ export default function JobWorkspacePage() {
                       <ul className="mt-1 list-disc pl-5 text-xs text-muted">{job.plan.missing_information.map((c) => <li key={c}>{c}</li>)}</ul>
                     </div>
                   )}
-                  <p className="text-[11px] text-muted">Planner: {job.plan.planner}</p>
+                  <p className="text-[11px] text-muted">
+                    {job.plan.mode === "rules"
+                      ? "Planned with Amber's offline rules (no AI model) - new kinds of questions get a document search, not a guess."
+                      : `Planned by an AI model (${job.plan.planner.replace(/^ai:/, "")})`}
+                  </p>
                 </div>
               </Disclosure>
             </Card>

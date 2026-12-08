@@ -57,7 +57,16 @@ def test_05_document_and_spreadsheet_tools_are_used(client):
     tools = {t["tool_name"] for t in j["tool_executions"]}
     assert {"search_documents", "extract_spec_requirements", "list_quotations"} <= tools
     spec = next(s for s in j["steps"] if s["skill"] == "check_technical_specs")
-    assert len(spec["result"]["findings"]) == 8  # 8 requirements read out of the real demo PDF
+    reqs = spec["result"]["data"]["requirements"]
+    # Phase 3: the GENERAL reader (no switchgear regexes) finds at least the 8 requirements the old
+    # hard-coded patterns knew about - and every one is cited by page and exact quote.
+    found = {(r["dimension"], str(r["value"])) for r in reqs}
+    for want in [("current", "4000.0"), ("current", "65.0"), ("scale:form_of_separation", "4b"),
+                 ("scale:ip_rating", "IP54"), ("standard", "IEC 61439-2"), ("time", "24.0"), ("time", "14.0"),
+                 ("money_USD", "420000.0")]:
+        assert want in found, f"missing requirement {want}"
+    assert all(r["page"] >= 1 and r["quote"] for r in reqs)
+    assert {r["page"] for r in reqs} == {1, 2}, "the spec has two pages; citations name the right one"
     j = start_job(client, "submittals")
     assert "find_overdue_items" in {t["tool_name"] for t in j["tool_executions"]}  # submittal tracker
 
@@ -224,3 +233,6 @@ def test_15_final_report_has_supporting_evidence(client):
                     "## Missing information", "## Evidence"):
         assert section in report
     assert "Spec_26-23-00_LV_Switchgear.pdf" in report
+    # Phase 3: sources name the page and quote the words (not just the file)
+    assert 'Spec_26-23-00_LV_Switchgear.pdf, p.1: “Main busbar 4000 A minimum”' in report
+    assert "Voltline_Quote_VQ-2291.pdf, p.1:" in report  # offered values cited from the bid PDF itself

@@ -27,6 +27,11 @@ def text_pdf(blocks: list[tuple[str, float]]) -> bytes:
         leading = size * 1.4
         chars_per_line = max(20, int((PAGE_W - 2 * MARGIN) / (size * 0.5)))  # Helvetica averages ~0.5 em per char
         for paragraph in text.split("\n"):
+            if "\f" in paragraph:  # explicit page break (note: "\f".strip() == "", so test for it directly)
+                if pages[-1]:
+                    pages.append([])
+                y = PAGE_H - MARGIN
+                continue
             for line in textwrap.wrap(paragraph, chars_per_line) or [""]:
                 if y < MARGIN:  # page full -> start a new one
                     pages.append([])

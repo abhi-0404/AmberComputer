@@ -1,0 +1,18 @@
+{
+  "document_id": "doc_tx_datasheet",
+  "about": "Hand-labelled answer key for the transformer datasheet (2 pages). 'Rated power: 2500 kVA' means at least 2500 kVA, so the label says >=.",
+  "requirements": [
+    {"label": "Rated power", "operator": ">=", "value": 2500, "unit": "kVA", "page": 1, "quote": "Rated power: 2500 kVA"},
+    {"label": "Primary voltage", "operator": "=", "value": 11, "unit": "kV", "page": 1, "quote": "Primary voltage: 11 kV"},
+    {"label": "Secondary voltage", "operator": "=", "value": 415, "unit": "V", "page": 1, "quote": "Secondary voltage: 415 V"},
+    {"label": "Frequency", "operator": "=", "value": 50, "unit": "Hz", "page": 1, "quote": "Frequency: 50 Hz"},
+    {"label": "Impedance", "operator": "=", "value": 6, "unit": "%", "page": 1, "quote": "Impedance: 6 %"},
+    {"label": "No-load losses", "operator": "<=", "value": 4.3, "unit": "kW", "page": 2, "quote": "No-load losses: not more than 4.3 kW"},
+    {"label": "Load losses", "operator": "<=", "value": 21, "unit": "kW", "page": 2, "quote": "not more than 21 kW"},
+    {"label": "Sound level", "operator": "<=", "value": 70, "unit": "dBA", "page": 2, "quote": "Sound level: maximum 70 dBA"},
+    {"label": "Enclosure", "operator": ">=", "value": "IP31", "scale": "ip_rating", "page": 2, "quote": "Enclosure IP31 minimum"},
+    {"label": "Type test", "operator": "yes", "value": "IEC 60076-11", "page": 2, "quote": "Tested to IEC 60076-11"},
+    {"label": "Delivery", "operator": "<=", "value": 16, "unit": "weeks", "page": 2, "quote": "Delivery within 16 weeks of order"},
+    {"label": "Warranty", "operator": ">=", "value": 36, "unit": "months", "page": 2, "quote": "Warranty: 36 months minimum"}
+  ]
+}

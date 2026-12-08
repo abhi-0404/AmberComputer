@@ -22,7 +22,10 @@ class RiskIntelligenceAgent(Specialist):
         impact = p.get("analyse_schedule_impact", {})
         for d in p.get("review_delivery_status", {}).get("delayed", []):
             end = impact.get("project_end_delay_days", 0)
-            risks.append({"title": f"{d['item']} delayed {d['slip_days']} days", "owner": d["vendor"],
+            p80 = (d.get("forecast") or {}).get("p80")
+            risks.append({"title": f"{d['item']} delayed {d['slip_days']} days"
+                                   + (f" (could reach {p80} at P80)" if p80 and p80 > d["revised_date"] else ""),
+                          "owner": d["vendor"],
                           "likelihood": 3, "impact": 3 if end > 0 else 2,
                           "mitigation": "Request expedited or partial shipment; confirm a firm date in writing.",
                           "evidence": ev("delivery", d["id"], d["po_number"], "Delivery records")})
@@ -50,5 +53,5 @@ class RiskIntelligenceAgent(Specialist):
             evidence=[r["evidence"] for r in risks],
             assumptions=["Scores use a simple 3×3 likelihood × impact matrix."],
             recommendations=[r["mitigation"] for r in risks if r["level"] == "High"][:4],
-            confidence=0.75, data={"risks": risks},
+            data={"risks": risks},
         )

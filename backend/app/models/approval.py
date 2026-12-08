@@ -31,6 +31,9 @@ class ApprovalRequest(Base):
     decision_note: Mapped[str | None] = mapped_column(Text)
     executed_at: Mapped[datetime | None]
     created_sim_day: Mapped[int] = mapped_column(default=0)  # simulated day it was requested
+    # Phase 6: who must decide (the PM, or the delegate while the PM is on leave) and why
+    assigned_to: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    assigned_reason: Mapped[str | None] = mapped_column(Text)
     reminders_sent: Mapped[int] = mapped_column(default=0)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
@@ -68,3 +71,18 @@ class SimulationClock(Base):
     id: Mapped[int] = mapped_column(primary_key=True, default=1)
     day: Mapped[int] = mapped_column(default=0)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+
+class ApproverAbsence(Base):
+    """Phase 6: an approver is away (simulated days from_day..until_day); a delegate decides instead."""
+
+    __tablename__ = "approver_absences"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: new_id("abs"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    delegate_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    from_day: Mapped[int]
+    until_day: Mapped[int]  # back at work on this day
+    reason: Mapped[str] = mapped_column(default="On leave")
+    is_simulated: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)

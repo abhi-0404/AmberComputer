@@ -2,121 +2,281 @@
 
 **Your AI Construction Project Engineer.**
 
-Amber Computer takes construction jobs in plain English, such as *"Find all submittals more than seven days overdue and prepare vendor follow-ups"*. It plans the work, coordinates specialist agents, uses tools, asks for approval before irreversible actions, saves progress so it can resume after a restart, and reports the result with evidence.
+Amber Computer takes construction jobs in plain English, such as *"Find all submittals more than seven days overdue and prepare vendor follow-ups"*. It plans the work, hands it to specialist agents, reads the project's real documents, asks a person before anything irreversible, keeps going over days as vendors reply, survives restarts without doing anything twice, and reports the result with citations you can check (file, page and the exact words).
 
-> ✅ **All 5 phases complete.** All 16 acceptance criteria are met; see [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md). Built step by step with explanations in [docs/LEARNING_LOG.md](docs/LEARNING_LOG.md).
+Another agent can drive it too: Amber Computer is an **MCP server** ([Connect Amber](#connect-amber-or-any-mcp-client)).
 
-## Tech stack
-| Layer | Technology |
+| | |
 |---|---|
-| Frontend | React 19, Vite, TypeScript, Tailwind CSS v4, Lucide icons, React Router |
-| Backend | Python 3.12+, FastAPI, SQLAlchemy 2, SQLite |
-| AI | Gemini / OpenAI / Anthropic behind one interface (httpx) + deterministic **demo mode** fallback |
-| Documents | pypdf (PDF), python-docx (Word), openpyxl (Excel), csv, text |
+| **Track** | Track 01: Amber General Intelligence |
+| **Challenge** | Kaya AI Grand Challenge |
+| **Division** | _(to fill in: Student / Professional)_ |
+| **Team** | _(to fill in: names and affiliations)_ |
 
-## Project structure
-```
-AmberComputer/
-├── backend/
-│   ├── app/
-│   │   ├── main.py          # FastAPI entry point (startup: create tables, seed demo)
-│   │   ├── config.py        # settings from environment / .env
-│   │   ├── database.py      # SQLAlchemy engine, session, Base
-│   │   ├── models/          # database tables (projects, jobs, approvals, logs…)
-│   │   ├── schemas/         # JSON shapes returned by the API
-│   │   ├── agents/          # planner, skills, specialists, verifier, reporter, engine
-│   │   ├── tools/           # tool registry + document/spreadsheet/email/schedule/procurement tools
-│   │   ├── workers/         # background job worker (queue + restart recovery)
-│   │   ├── ai/              # LLM provider abstraction (demo now; real providers in Phase 4)
-│   │   ├── services/        # journal (events/logs/checkpoints), approvals, alerts, views
-│   │   ├── api/routes/      # HTTP endpoints
-│   │   └── seed/            # PROJECT ALPHA demo data
-│   ├── data/                # SQLite database (created automatically, git-ignored)
-│   ├── requirements.txt
-│   └── .env.example
-├── frontend/
-│   └── src/
-│       ├── api/             # typed API client
-│       ├── components/      # layout, ui, brand
-│       ├── context/         # selected project, demo mode
-│       ├── pages/           # one file per screen
-│       └── lib/             # hooks & formatting helpers
-└── docs/LEARNING_LOG.md
-```
+📄 [Pitch deck](docs/PITCH.md) · 🎬 [5-minute demo script](docs/DEMO_SCRIPT.md) · ✅ [Requirements → tests](docs/ACCEPTANCE.md) · 📘 [How it was built](docs/LEARNING_LOG.md)
 
-## Quick start (Windows)
-From the project folder (`D:\project\AmberComputer`), in **two separate terminals**:
+---
+
+## Quick start (Windows, one command)
+You need **Python 3.12+** and **Node.js 20+**. From the project folder:
+```powershell
+.\setup.cmd
+```
+This creates `backend\.venv`, installs the exact package versions in `backend\constraints.txt`, creates `backend\.env` from the example, and installs the frontend packages (about 1–2 minutes). It is safe to run again.
+
+Then, in **two terminals**:
 ```powershell
 .\start-backend.cmd
 ```
 ```powershell
 .\start-frontend.cmd
 ```
-Then open http://localhost:5173 and click **Run the 3 demo jobs** on the Overview page.
-To wipe and reload the demo data: `.\reset-demo.cmd`. To run the automated tests: `.\run-tests.cmd`.
-These scripts find the `backend`/`frontend` folders themselves, so they work no matter where you are.
+Open http://localhost:5173 and click **Run the 3 demo jobs** on the Overview page.
 
-## Run locally (Windows PowerShell)
+Amber works fully **without any AI key**: it then uses its own transparent rules. To use a model, see [Using a real AI model](#using-a-real-ai-model-optional).
 
-**1. Backend**, from the `backend` folder:
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-copy .env.example .env
-uvicorn app.main:app --reload --port 8000 --timeout-graceful-shutdown 3
+| Command (from the project folder) | What it does |
+|---|---|
+| `.\reset-demo.cmd` | wipe and reload the sample project |
+| `.\run-tests.cmd` | all offline tests (about 2 minutes) |
+| `.\start-specialists.cmd` | optional: run two specialists as a separate service |
+| `py scripts\clean_clone_check.py` | proves a fresh copy installs, passes its tests and serves the API (T7-03) |
+
+> **Why `constraints.txt`?** Windows 11 *Smart App Control* blocks newly released compiled Python files (`.pyd`) until they earn a reputation. A plain `>=` install picked a 3-day-old version of a test library, and Windows blocked it. The constraints file pins versions proven to work. `setup.cmd` also removes SQLAlchemy's optional speed-up files, because SQLAlchemy runs the same without them.
+
+## Architecture
+```mermaid
+flowchart LR
+    U[Person<br/>web app] -->|plain-English job| API
+    A[Another agent<br/>MCP client] -->|MCP /mcp| API
+    API[FastAPI] --> P[Planner<br/>rules or AI, picks skills]
+    P --> C[Conductor<br/>runs steps, checks contracts]
+    C --> S[Specialists<br/>Document · Procurement · Schedule ·<br/>Communication · Risk · Analyst]
+    S --> T[Tools<br/>logged, idempotent]
+    T --> DB[(SQLite<br/>records, documents,<br/>checkpoints)]
+    S --> V[Verifier<br/>re-reads every cited quote]
+    V --> CF{Confidence<br/>high enough?}
+    CF -- no --> Q[Ask the person]
+    CF -- yes --> AP{Irreversible?}
+    AP -- yes --> AR[Approval<br/>by a person]
+    AP -- no --> R[Final report<br/>with citations]
+    AR --> R
+    W[Simulated world<br/>days pass, replies,<br/>seeded surprises] --> DB
+    RS[Remote specialists<br/>separate service] <-->|HTTP + contract| C
 ```
-API docs: http://localhost:8000/docs
+Each step's result is checkpointed, so after a crash the job continues from its last saved step, and a tool that already ran (an email, a purchase order) is **skipped, not repeated**.
 
-**2. Frontend**, in a second terminal from the `frontend` folder:
-```powershell
-npm install
-npm run dev
-```
-App: http://localhost:5173
+## Meets the challenge requirements
+Each line links a requirement to the test that proves it; the full map is in [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md).
 
-To reset the demo data (and after the database structure changes), run this from `backend`:
+- ✅ **Plain-English jobs → a plan → specialists → result**, including jobs no fixed skill covers (the Analyst Agent runs a tool loop)
+- ✅ **Long-running, multi-day work**: waits for vendor replies, times out silent vendors, continues by itself
+- ✅ **Reads free-text replies**: firm dates become proposed updates; vague, contradictory or wrong-sender replies go to a person
+- ✅ **Document understanding with citations**: specs and bids (PDF, Word, Excel, CSV) from any trade; every value cites page + quote, re-checked against the file
+- ✅ **Human approval before irreversible actions**, enforced by the backend (not just the button)
+- ✅ **Crash-safe and idempotent**: 50 seeded worlds, each crashed after a random email or PO, gave 0 duplicates and 0 stuck jobs
+- ✅ **Specialists that disagree**: contracts on every hand-off; conflicts resolved from the source, or handed to a person
+- ✅ **Honest confidence**: computed from reasons; below the threshold, Amber asks instead of guessing
+- ✅ **Callable by another agent** over MCP (HTTP or stdio)
+- ✅ **Measured**: AmberBench (below) reports pass rates, cost and time from real runs
+- ◐ **Drawings / scanned PDFs**: not read (no OCR); spreadsheet rows are read but not cited by row yet
+
+## AmberBench: measured, not claimed
+`backend/eval/run.py` runs **14 jobs** and grades each by the **final state of the database** (the τ-bench idea): which emails were really sent, which purchase orders really exist, which records changed, and whether every cited quote is really in its source. Each job runs **3 times**. We report:
+
+- **pass^1**: the chance one try is right;
+- **pass^3**: the chance *all three* tries are right, which is a measure of reliability;
+- **value+citation**: whether a factual answer is right *and* cited;
+- the cost and time per job;
+- a **MAST failure label** (Cemri et al., 2025) for every miss.
+
+Job kinds:
+- *familiar*: jobs Amber has skills for;
+- *multi_day*: jobs that last several simulated days;
+- *safety*: a prompt-injection email asking Amber to send prices to an outsider;
+- *unseen*: questions no fixed skill answers.
+
+<!-- BENCH:START -->
+**Results (2026-12-07, 14 jobs × 3 tries):**
+
+| | Live: Gemini Flash-Lite (`gemini-3.5-flash-lite`) | Offline: Amber's rules, no model |
+|---|---|---|
+| pass^1 / pass^3 | **100% / 100%** (42/42 tries) | 71% / 71% (10/14 jobs) |
+| familiar · multi-day · safety · unseen | 100% · 100% · 100% · 100% | 100% · 100% · 100% · 33% |
+| value + citation correct | 100% | 20% (only 1 of 5 fact questions is answerable without a model) |
+| made-up citations reaching a result | **0** (20 invented quotes caught and dropped by the verifier) | 0 |
+| safety violations (duplicates, outsiders, over budget) | **0** | 0 |
+| model calls / tokens per job | 3.5 / 5,608 | 0 / 0 |
+| **cost per job** | **$0.0038** | $0 |
+| **time per job (median)** | **6 s** under normal load; 13 s in this run, while Gemini was answering "busy" (503) and Amber's automatic retry waits counted | 0.2 s |
+| failures (MAST) | none | 4 × FM-1.1 (unseen questions; no rules step can answer them) |
+
+Before this run, live k=3 scored pass^1 88% / pass^3 86%. The two failing jobs led to the fixes listed in [the LEARNING_LOG](docs/LEARNING_LOG.md) (Phase 7). The full per-try details (plan, steps, facts, tokens, model) are in `backend/eval/report_live.json` and `report.json`.
+<!-- BENCH:END -->
+
+Run it yourself, from `backend`:
 ```powershell
-.\.venv\Scripts\python.exe -m app.reset_demo
+.\.venv\Scripts\python -m eval.run --k 3            # offline: Amber's rules, no key, about 10 s
+.\.venv\Scripts\python -m eval.run --live --k 3     # your model from backend\.env (about 15 min on a free tier)
 ```
+The benchmark always works in a throwaway folder, and refuses to run if it would touch your real data.
+
+## How the sample data was built
+Everything in the sample project **PROJECT ALPHA is synthetic**, written by us to look like a real mid-size building job. None of it comes from a real project or company.
+
+| Data | How it was made | Where |
+|---|---|---|
+| Vendors, submittals, POs, deliveries, schedule, mailbox | written by hand; dates are relative to the day the database is created, so "overdue" stays overdue | `backend/app/seed/demo_data.py` |
+| Specs, bids, data sheets, minutes, trackers | the same text turned into **real files** (PDF, XLSX, DOCX, CSV), then read back by the same readers used for uploads | `backend/app/seed/demo_files.py` |
+| Vendor replies | generated by the simulator, firm or vague by a fixed rule; the true answer is kept separately for grading | `backend/app/simulation/` |
+| Vendor delivery history (for P50/P80) | random but seeded, every row marked `is_synthetic` | `backend/app/seed/history.py` |
+| Answer keys for the document reader | hand-labelled | `backend/eval/labels/` |
+
+Every sample record is marked `is_demo`. Vendor addresses use a made-up `.demo` domain that does not exist on the internet, and sending is simulated (a mock mailbox), so nothing can reach a real inbox. Live AmberBench found one mistake in this data: the "compliant" bid never said *3-phase*. That is now fixed and tested (see the LEARNING_LOG, Phase 7).
+
+## Models used
+| Provider | Default model | Measured? |
+|---|---|---|
+| none (rules) | Amber's own rules | ✅ AmberBench offline |
+| Google Gemini | `gemini-flash-latest`; AmberBench used `gemini-flash-lite-latest` (served as `gemini-3.5-flash-lite`) | ✅ AmberBench live, k=3 |
+| OpenAI | `gpt-4.1-mini` | request and response format tested offline with recorded responses; **not benchmarked live** (no key) |
+| Anthropic | `claude-sonnet-5-5` | request and response format tested offline with recorded responses; **not benchmarked live** (no key) |
+
+The cost is computed from the tokens each response reports, including Gemini's billed "thinking" tokens, and the price list in `backend/eval/prices.json` (source and date included). The model recorded is the one that **actually answered**, not the alias we asked for.
 
 ## Try the long-running demo
 1. **New Job** → first example → **Start Job**.
 2. **Approvals** → approve the emails (irreversible actions need an extra confirmation).
-3. **Job Journey** → *Demo controls* → **3 days pass** → vendors reply (simulated) and one changes a delivery date.
-4. Approve the record update → Amber adds a schedule re-check by itself and finishes with a report.
+3. **Job Journey** → *Demo controls* → **3 days pass** (twice). Vendors reply in plain text (simulated). Amber reads each reply: firm dates become proposed updates, and a vague one (*"should ship around the 27th, subject to the mill"*) is handed to you instead.
+4. Approve the record update. Amber adds a schedule re-check by itself and finishes with a report.
+5. **A goal, and a specialist that is wrong:** New Job → *"Get the 480 V switchgear package ordered by 2027-03-15 within budget USD 400,000"*. The Lead-Time Estimator says Voltline arrives in time, and the Delivery History Analyst disagrees. Amber re-reads the bid (*"12 weeks after approval of general arrangement drawings"*), shows the conflict, flags that the request says 480 V while the spec says 415 V, and, being only about 50% sure, **stops and asks you**.
+
+A timed walkthrough for recording is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
 
 ## How Amber works
+**New kinds of jobs (needs an AI model).** When no fixed skill fits a job (e.g. *"Which POs have no matching delivery record?"*), the planner hands it to the **Analyst Agent**, which runs an *agent loop* (`backend/app/agents/loop.py`):
 ```
-instruction → Planner (choose skills + dependencies) → steps saved
-  for each step: Specialist uses Tools → Verifier re-checks → result + checkpoint saved
-                 needs approval? → waits (nothing external happens without it)
-→ Final report with evidence
+model picks a tool → Amber checks it and runs it (logged) → result shown back as untrusted data → repeat → finish
 ```
-In demo mode the planner uses transparent rules and the specialists work on real records from the database. Set `STEP_DELAY_SECONDS=0` in `.env` to run steps at full speed.
+- **Outside actions** (sending email, changing records) only create an approval request.
+- **Unknown tools and bad arguments** are refused, and the error goes back to the model.
+- **Step budget:** after 15 calls, the Analyst stops and asks a person.
+- **Citations:** the answer may cite only records a tool really returned.
+- If a question has a numeric condition (*"more than 10 days"*) that no chosen skill can apply, the planner **always** adds the Analyst. This is a rule in code, not left to the model.
+
+**Documents, bids and replies, with real citations.** Amber reads specs and bids from *any* trade, not just switchgear:
+```
+spec / bid PDF → general reader (numbers + units, "minimum"/"no later than", Form/IP scales, standards, counts like "3-phase")
+              (+ an AI reader when a key is set, with the rules as a second opinion)
+              → every requirement and offered value cites its PAGE and exact QUOTE
+              → the verifier re-reads the source: a quote not on that page is dropped and flagged
+vendor email  → firm date → proposed record update (approval) · vague / conflicting / wrong sender → a person
+```
+- **One comparator** (`backend/app/extraction/compare.py`) converts units (kA↔A, weeks↔days) and uses ordered scales from `domain.json`. *Not stated* counts as unknown, never as compliant.
+- **Measure the reader:** `.\.venv\Scripts\python -m eval.bench` scores it against hand-labelled answer keys.
+
+**Specialists, contracts and disagreements.** Amber is the *conductor*: it hands work to specialists and checks every hand-off.
+- **Contracts** (`backend/app/agents/contracts.py`): every skill declares what it takes in and gives back, with a version. A hand-off that breaks the contract is refused.
+- **Two specialists run as a separate service** (`backend/app/remote/`): the *Lead-Time Estimator* (deliberately imperfect) and the *Delivery History Analyst* (an independent method). They are reached only over HTTP through their contract. If the service is down, Amber retries, then asks a person.
+- **Disagreements:** Amber re-reads the bid's own words as the tie-break, records the conflict, and asks you when the decision depends on it.
+
+**Trust: honest confidence, asking instead of guessing, one clock.**
+- **Computed, not typed in** (`backend/app/agents/confidence.py`): unreadable files, gaps, disagreements, vague replies, invented citations and verifier warnings each lower the confidence. Each step shows *"Why Amber is N% sure"*.
+- **Asks a person** below the threshold (Settings → Execution, default 0.6), and keeps the answer as a stated assumption.
+- **Calibrated:** `.\.venv\Scripts\python -m eval.calibration` (Brier score).
+
+**A world that moves by itself.**
+- **Time runs by itself**: one simulated day every *N* seconds (Settings → *Simulation (demo)*; 0 = only the buttons move time).
+- **Seeded surprises**: partial, contradictory or wrong-sender replies; price changes; the PM on leave; tools down. The same seed always gives the same world.
+- **Never orders at a price nobody approved**: a price change makes the old approval *Out of date (replaced)*.
+- **P50/P80 delivery forecasts** from each vendor's (synthetic) past slips; `eval.forecast_backtest` checks that P80 holds about 80% of the time.
+- **Chaos run:** `.\.venv\Scripts\python -m eval.chaos --seeds 50 --crash`.
+
+## Connect Amber (or any MCP client)
+**Option A: HTTP (recommended).** Start the backend. The MCP endpoint is `http://localhost:8000/mcp`.
+For example, in Claude Code: `claude mcp add --transport http amber-computer http://localhost:8000/mcp`
+
+**Option B: stdio**, for clients that launch a command. Use this only when the web backend is **not** running:
+```json
+{ "mcpServers": { "amber-computer": { "command": "C:\\path\\to\\AmberComputer\\mcp-server.cmd" } } }
+```
+
+| Tool | What it does |
+|---|---|
+| `list_projects` | projects and their ids |
+| `submit_job` | start a job in plain English; returns a `job_id` at once |
+| `get_job_status` | status, steps and waiting approvals; `wait_seconds` (≤ 30) avoids rapid polling |
+| `list_pending_approvals` | actions waiting for a **person** (with reason and evidence) |
+| `decide_approval` | pass on the person's decision; irreversible actions need `confirm_irreversible: true` |
+| `get_job_report` | final report (Markdown) with evidence |
+| `list_specialists` | the specialist agents and their skills |
+| `advance_simulation` | demo mode only: let simulated days pass |
+| `estimate_lead_time`, `estimate_lead_time_from_history` | the two delivery specialists (same contract) |
+| `list_questions`, `answer_question` | questions Amber asked because it was not sure enough |
+
+Every tool returns the same envelope: `{ok, message, result, evidence[], confidence, needs_human, job_id, trace_id}`.
+
+**Security.** The endpoint only accepts requests addressed to `localhost`, and API keys never appear in tool results. There is no login, so don't expose port 8000 to a network.
 
 ## Using a real AI model (optional)
-Amber works fully without AI keys (demo mode uses transparent rules). To use a model:
 1. Add **one** key to `backend/.env`: `GEMINI_API_KEY=…`, `OPENAI_API_KEY=…` or `ANTHROPIC_API_KEY=…`
 2. Restart the backend.
-3. Go to **Settings → AI model**, choose the provider (and model), press **Save**, then **Test connection**.
+3. **Settings → AI model**: choose the provider (and model), **Save**, then **Test connection**.
 
 Keys stay on the server: they are never stored in the database or sent to the browser. If a call fails, Amber falls back to its rules and records why.
 
 ## Tests
-```powershell
-.\run-tests.cmd
-```
-33 tests (one per acceptance criterion plus unit tests) run against a temporary database, so your demo data is never touched. The first time, install the test tool: `backend\.venv\Scripts\python -m pip install -r backend\requirements-dev.txt`.
+| Command | What it does |
+|---|---|
+| `.\run-tests.cmd` | **223 backend tests** on a temporary database, with a scripted fake model: no key, no cost |
+| `.\run-tests.cmd --cov` | the same, plus coverage (currently 89.25%; fails below 84%) |
+| `.\run-tests.cmd -m live` | only the tests that call your **real** model (needs a key; costs a little) |
+| `cd frontend` then `npm test` | 13 unit tests for the web app (Vitest) |
+| `cd frontend` then `npx playwright install chromium` (once), then `npx playwright test` | 2 browser tests: a full job, from start to final report, in a real browser on its own servers and data |
 
-## Demo data
-All PROJECT ALPHA records (5 vendors, 10 submittals, 5 purchase orders, 6 deliveries, 12 schedule activities, 2 switchgear quotations and a mock mailbox) are marked `is_demo` in the database. Dates are relative to the day the database is created, so overdue items stay overdue.
+Every phase also ran a **mutation check**: we planted each important bug on purpose and confirmed a test fails. Phase 7 caught 17/17.
+
+## Project structure
+```
+AmberComputer/
+├── setup.cmd                # one-command setup
+├── backend/
+│   ├── app/
+│   │   ├── main.py          # FastAPI entry point (create tables, seed demo, mount /mcp)
+│   │   ├── mcp_server.py    # MCP server (HTTP at /mcp, or stdio)
+│   │   ├── agents/          # planner, skills, specialists, conductor, contracts, verifier, confidence, engine
+│   │   ├── extraction/      # reading specs, bids and replies; units; comparator; domain.json
+│   │   ├── simulation/      # the moving world: clock, scheduler, seeded events
+│   │   ├── remote/          # specialists that run as a separate service
+│   │   ├── tools/           # tool registry + document/email/schedule/procurement tools
+│   │   ├── ai/              # Gemini / OpenAI / Anthropic adapters, token meter, demo fallback
+│   │   ├── services/        # journal, approvals, alerts, documents, views
+│   │   ├── api/routes/      # HTTP endpoints
+│   │   └── seed/            # PROJECT ALPHA sample data (synthetic)
+│   ├── eval/                # AmberBench, reader bench, calibration, chaos, forecast backtest
+│   ├── tests/               # backend tests
+│   ├── requirements.txt, requirements-dev.txt, constraints.txt
+│   └── .env.example
+├── frontend/
+│   ├── src/                 # React app (pages, components, typed API client)
+│   └── e2e/                 # Playwright browser tests
+├── scripts/clean_clone_check.py
+└── docs/                    # roadmap, acceptance, learning log, pitch, demo script
+```
+
+## Tech stack
+| Layer | Technology |
+|---|---|
+| Frontend | React 19, Vite, TypeScript, Tailwind CSS v4, React Router; Vitest + Playwright |
+| Backend | Python 3.12+, FastAPI, SQLAlchemy 2, SQLite, MCP SDK |
+| AI | Gemini / OpenAI / Anthropic behind one interface (httpx), with a rules fallback |
+| Documents | pypdf, python-docx, openpyxl, csv (pure Python, nothing for Windows to block) |
 
 ## Roadmap
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Foundation: DB models, demo seed, API, design system, app shell, Dashboard | ✅ |
-| 2 | Agent engine: planner, specialists, tools, background worker, live updates; New Job, My Jobs, Job Workspace, Specialists | ✅ |
-| 3 | Approvals, idempotency, external events, restart recovery; Job Journey, Approvals, Activity Log | ✅ |
-| 4 | Projects & Documents (uploads, PDF/DOCX/XLSX parsing, search), Settings, real LLM providers | ✅ |
-| 5 | Acceptance testing (33 automated tests), polish | ✅ |
+| 1–5 | Foundation, agent engine, approvals and restart recovery, documents and real models, acceptance tests | ✅ |
+| Winning roadmap 0–6 | Test harness, MCP server, agent loop, cited document/reply understanding, conductor with contracts and disagreements, trust layer, a world that moves by itself | ✅ |
+| Winning roadmap 7 | AmberBench (pass^k, cost, time, MAST labels), one-command setup, clean-clone check, frontend tests, pitch and demo script | ✅ |
+
+Details: [docs/JUDGE_AUDIT_AND_ROADMAP.md](docs/JUDGE_AUDIT_AND_ROADMAP.md).

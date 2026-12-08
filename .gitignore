@@ -6,6 +6,7 @@ backend/.env
 backend/data/*.db
 backend/data/*.db-*
 backend/data/uploads/
+backend/data/worker.lock
 
 # Node
 node_modules/
@@ -16,3 +17,11 @@ frontend/dist/
 Thumbs.db
 .vscode/
 .idea/
+
+# Coverage data (created by run-tests.cmd --cov)
+.coverage
+htmlcov/
+
+# Frontend browser tests (Playwright)
+frontend/test-results/
+frontend/playwright-report/

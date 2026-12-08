@@ -1,4 +1,4 @@
-import { Bell, Bot, Check, Database, FolderKanban, Gauge, KeyRound, Plug, ShieldAlert, User, X, type LucideIcon } from "lucide-react";
+import { Bell, Bot, Check, Clock, Database, FolderKanban, Gauge, KeyRound, Plug, ShieldAlert, User, X, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../api/client";
 import type { AppSettings } from "../api/types";
@@ -71,6 +71,7 @@ export default function SettingsPage() {
         <ProfileSection s={s} onSaved={setS} />
         <AISection s={s} onSaved={setS} />
         <ExecutionSection s={s} onSaved={setS} />
+        {s.data.demo_mode && <SimulationSection s={s} onSaved={setS} />}
         <NotificationsSection s={s} onSaved={setS} />
         <ProjectsSection s={s} onSaved={setS} />
         <IntegrationsSection s={s} />
@@ -157,9 +158,33 @@ function ExecutionSection({ s, onSaved }: Props) {
         <label className="text-xs text-muted">Pause between steps (s)<input type="number" min={0} max={10} step={0.5} value={v.step_delay_seconds} onChange={num("step_delay_seconds")} className={field} /></label>
         <label className="text-xs text-muted">Attempts per step<input type="number" min={1} max={5} value={v.max_step_attempts} onChange={num("max_step_attempts")} className={field} /></label>
         <label className="text-xs text-muted">Stop waiting for replies after (days)<input type="number" min={1} max={30} value={v.reply_timeout_days} onChange={num("reply_timeout_days")} className={field} /></label>
+        <label className="text-xs text-muted">Ask me when Amber is less sure than (0-1)<input type="number" min={0} max={1} step={0.05} value={v.confidence_threshold} onChange={num("confidence_threshold")} className={field} /></label>
       </div>
       <p className="mt-2 text-xs text-muted">The pause only makes progress easier to follow; the work itself is real. Retries never repeat a completed external action.</p>
       <div className="mt-4 flex items-center justify-end gap-3">{status}<Button disabled={busy} onClick={() => save("execution", v)}>Save</Button></div>
+    </Section>
+  );
+}
+
+function SimulationSection({ s, onSaved }: Props) {
+  const [v, setV] = useState(s.simulation);
+  const { save, busy, status } = useSaver(onSaved);
+  return (
+    <Section icon={Clock} title="Simulation (demo)" subtitle="How the simulated world moves on its own">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-xs text-muted">Real seconds per simulated day (0 = only the buttons move time)
+          <input type="number" min={0} step={30} value={v.seconds_per_day}
+                 onChange={(e) => setV({ ...v, seconds_per_day: Number(e.target.value) })} className={field} />
+        </label>
+        <label className="text-xs text-muted">Chaos seed (empty = no surprises)
+          <input type="number" min={0} value={v.chaos_seed ?? ""}
+                 onChange={(e) => setV({ ...v, chaos_seed: e.target.value === "" ? null : Number(e.target.value) })} className={field} />
+        </label>
+      </div>
+      <p className="mt-2 text-xs text-muted">
+        With a seed, vendors reply partly, contradict themselves or go quiet, prices change and tools fail, and the same seed always gives the same surprises.
+      </p>
+      <div className="mt-4 flex items-center justify-end gap-3">{status}<Button disabled={busy} onClick={() => save("simulation", v)}>Save</Button></div>
     </Section>
   );
 }

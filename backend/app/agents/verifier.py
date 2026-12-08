@@ -1,26 +1,34 @@
 """VERIFY: Amber checks a specialist's answer before trusting it.
 
-Two kinds of checks:
-1. Evidence integrity - every piece of evidence must point at a record that
-   really exists in this project (catches invented sources).
-2. Independent re-checks - for key skills, Amber recomputes the headline number
-   straight from the database (not through the specialist) and compares.
+Three kinds of checks:
+1. Evidence integrity - every piece of evidence must point at a record that really exists in this
+   project, and a quote must really be on its cited page (catches invented sources).
+2. Invariants (invariants.py) - totals add up, dates are in order, nothing is over budget.
+3. Independent RE-DERIVATIONS - for key skills the verifier works the answer out again with its OWN
+   method (own query, the database's date maths, own definition) and compares item by item.
+   Phase 4 lesson (R8): a check that shares the producer's logic, or compares only a count, cannot
+   catch a wrong rule - tests T4-08 show the old count-only check passing a broken rule.
 
 Outcome: passed | warning (usable, but flagged) | failed (not trusted).
 """
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import clock
+from app.agents.invariants import RULES, violations
 from app.agents.types import SpecialistResult, StepContext
+from app.citations import EvidenceRef, grounded, normalise
 from app.models import (
-    DeliveryRecord, EmailMessage, ProjectDocument, Quotation, ScheduleActivity, Submittal, Vendor,
+    DeliveryRecord, EmailMessage, ProjectDocument, PurchaseOrder, Quotation, ScheduleActivity, SpecialistConflict,
+    Submittal, Vendor,
 )
 
 EVIDENCE_TABLES = {
     "submittal": Submittal, "document": ProjectDocument, "delivery": DeliveryRecord,
     "quotation": Quotation, "email": EmailMessage, "vendor": Vendor,
+    "purchase_order": PurchaseOrder, "schedule_activity": ScheduleActivity,
 }
 
 
@@ -35,6 +43,47 @@ def _evidence_exists(db: Session, project_id: str, e: dict) -> bool:
     return row is not None and getattr(row, "project_id", project_id) == project_id
 
 
+def _quote_supported(db: Session, project_id: str, e: dict) -> bool:
+    """Re-read the source and look for the quoted words (independent of whoever produced the evidence)."""
+    if e["type"] == "document":
+        try:
+            EvidenceRef(**{k: v for k, v in e.items() if k in EvidenceRef.model_fields})
+        except ValueError:
+            return False  # a document citation without page + quote is not a citation
+        d = db.get(ProjectDocument, e["id"])
+        return d is not None and d.project_id == project_id and grounded(d.content_text, e["page"], e["quote"])
+    if e["type"] == "email":
+        m = db.get(EmailMessage, e["id"])
+        return m is not None and normalise(e["quote"]) in normalise(m.body)
+    return True  # other record types carry no quote to check
+
+
+def rederive_overdue(db: Session, project_id: str, threshold: int, today: date) -> dict[str, int]:
+    """The verifier's OWN overdue rule: a submittal is outstanding unless something acceptable is on file
+    (approved, submitted, under review), and the database itself counts the days. -> {id: days overdue}"""
+    days = (func.julianday(today.isoformat()) - func.julianday(Submittal.required_by)).label("days")
+    rows = db.execute(select(Submittal.id, days).where(
+        Submittal.project_id == project_id, Submittal.status.not_in(("approved", "submitted", "under_review"))))
+    return {sid: round(d) for sid, d in rows if round(d) > threshold}
+
+
+def rederive_delayed(db: Session, project_id: str) -> dict[str, int]:
+    """Deliveries not yet delivered whose revised date is later than planned. -> {id: days of slip}"""
+    slip = (func.julianday(DeliveryRecord.revised_date) - func.julianday(DeliveryRecord.planned_date)).label("slip")
+    rows = db.execute(select(DeliveryRecord.id, slip).where(
+        DeliveryRecord.project_id == project_id, DeliveryRecord.revised_date.is_not(None),
+        DeliveryRecord.status != "delivered"))
+    return {did: round(s) for did, s in rows if round(s) > 0}
+
+
+def _differences(truth: dict, said: dict, names: dict, what: str) -> list[str]:
+    out = [f"{names.get(i, i)} is missing" for i in truth if i not in said]
+    out += [f"{names.get(i, i)} should not be there" for i in said if i not in truth]
+    out += [f"{names.get(i, i)}: {said[i]} {what}, re-derived {truth[i]}" for i in truth
+            if i in said and said[i] != truth[i]]
+    return out
+
+
 def verify(ctx: StepContext, skill: str, r: SpecialistResult) -> dict:
     db, pid = ctx.db, ctx.project_id
     checks: list[dict] = []
@@ -47,23 +96,46 @@ def verify(ctx: StepContext, skill: str, r: SpecialistResult) -> dict:
     check("Evidence points to real records", not bad,
           f"All {len(r.evidence)} references found" if not bad else f"{len(bad)} reference(s) not found: "
           + ", ".join(e["label"] for e in bad))
+    # 1b. Citation grounding: a quote must really be on the cited page (documents) or in the email body.
+    #     "The record exists" is not enough - it must SAY what we claim.
+    quoted = [e for e in r.evidence if e.get("quote") or e["type"] == "document"]
+    ungrounded = [e for e in quoted if not _quote_supported(db, pid, e)]
+    check("Quotes are found on the cited page", not ungrounded,
+          f"All {len(quoted)} quoted passage(s) found in their sources" if not ungrounded else
+          f"{len(ungrounded)} citation(s) not supported by the source: "
+          + "; ".join(f"{e['label']} (p.{e.get('page', '?')})" for e in ungrounded[:5]))
     check("Findings are backed by evidence", not r.findings or bool(r.evidence) or skill in (
         "recovery_plan", "draft_vendor_emails", "track_vendor_replies", "send_approved_emails",
         "update_project_records"),
           f"{len(r.findings)} findings, {len(r.evidence)} evidence items", "warning")
 
-    # 2. Independent re-checks
-    today = date.today()
+    # 2. Invariants: things that must always be true (totals add up, dates in order, nothing over budget)
+    if skill in RULES and not r.status.startswith("waiting"):
+        broken = violations(skill, r.data)
+        check("Invariants hold", not broken, "Totals, dates and budget are consistent" if not broken else
+              "Impossible result: " + " ".join(broken[:4]))
+
+    # 3. Independent re-derivations: the verifier works the answer out AGAIN with its own method (its own
+    #    query, the database's own date maths, its own definition) and compares ITEM BY ITEM - not just the
+    #    count, which a wrong rule can easily match by accident (see tests T4-08).
+    today = clock.today(db)
     if skill == "find_overdue_submittals":
-        t = ctx.params.get("min_days_overdue", 0)
-        n = sum(1 for s in db.scalars(select(Submittal).where(Submittal.project_id == pid))
-                if s.status in ("not_submitted", "revise_resubmit") and (today - s.required_by).days > t)
-        check("Overdue count re-checked directly in the database", n == len(r.findings),
-              f"Database: {n}, specialist: {len(r.findings)}")
+        t = int(ctx.params.get("min_days_overdue", 0))
+        truth = rederive_overdue(db, pid, t, today)
+        said = {i["id"]: i["days_overdue"] for i in r.data.get("overdue", [])}
+        diff = _differences(truth, said, {s.id: s.number for s in db.scalars(
+            select(Submittal).where(Submittal.project_id == pid))}, "days overdue")
+        check("Overdue items re-derived independently", not diff,
+              f"Same {len(truth)} item(s) and the same days overdue" if not diff else
+              f"The verifier re-derived the overdue list itself and disagrees: {'; '.join(diff[:5])}")
     elif skill == "review_delivery_status":
-        n = sum(1 for d in db.scalars(select(DeliveryRecord).where(DeliveryRecord.project_id == pid))
-                if d.revised_date and d.revised_date > d.planned_date and d.status != "delivered")
-        check("Delayed delivery count re-checked", n == len(r.findings), f"Database: {n}, specialist: {len(r.findings)}")
+        truth = rederive_delayed(db, pid)
+        said = {d["id"]: d["slip_days"] for d in r.data.get("delayed", [])}
+        diff = _differences(truth, said, {d.id: d.item for d in db.scalars(
+            select(DeliveryRecord).where(DeliveryRecord.project_id == pid))}, "days of slip")
+        check("Delayed deliveries re-derived independently", not diff,
+              f"Same {len(truth)} delayed deliver{'y' if len(truth) == 1 else 'ies'} and the same slips" if not diff
+              else f"The verifier re-derived the delayed deliveries itself and disagrees: {'; '.join(diff[:5])}")
     elif skill == "analyse_schedule_impact":
         # Cross-check two specialists: every delayed delivery feeding an unstarted
         # activity before its new date should appear as an affected activity.
@@ -87,8 +159,16 @@ def verify(ctx: StepContext, skill: str, r: SpecialistResult) -> dict:
         comp = {c["id"]: c for c in ctx.prior.get("compare_quotations", {}).get("comparison", [])}
         check("Recommended supplier is compliant", qid is None or comp.get(qid, {}).get("compliant", False),
               "Recommendation matches the comparison results")
-
-    check("Confidence is acceptable", r.confidence >= 0.6, f"Confidence {r.confidence:.0%}", "warning")
+    elif skill == "check_lead_times":
+        # Every disagreement must be on record and, if it decides anything, in front of a person.
+        disputed = [b for b in r.data.get("bids", []) if b.get("verdict") == "disputed"]
+        unrecorded = [b["reference"] for b in disputed if not b.get("conflict_id")
+                      or db.get(SpecialistConflict, b["conflict_id"]) is None]
+        check("Every disagreement is recorded", not unrecorded,
+              f"{len(r.data.get('conflict_ids', []))} conflict(s) on record" if not unrecorded else
+              f"Disputed but not recorded: {', '.join(unrecorded)}")
+        check("Disputed results are handed to a person", not disputed or r.data.get("needs_human") is True,
+              "A person is asked" if disputed else "Nothing disputed")
 
     errors = [c for c in checks if not c["passed"] and c["severity"] == "error"]
     warnings = [c for c in checks if not c["passed"] and c["severity"] == "warning"]

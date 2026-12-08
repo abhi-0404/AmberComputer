@@ -14,12 +14,12 @@ from app.database import Base
 from app.models.common import new_id, utcnow
 
 JOB_STATUSES = (
-    "planning", "in_progress", "waiting_approval", "waiting_response",
+    "planning", "in_progress", "waiting_approval", "waiting_response", "waiting_input",
     "paused", "failed", "blocked", "completed",
 )
 STEP_STATUSES = (
     "upcoming", "in_progress", "completed", "waiting_approval",
-    "waiting_response", "failed", "blocked",
+    "waiting_response", "waiting_input", "failed", "blocked",
 )
 
 

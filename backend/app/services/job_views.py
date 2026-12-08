@@ -40,6 +40,8 @@ def job_detail(db: Session, job: Job) -> dict:
         "plan": plan and {
             "understanding": plan.understanding, "objectives": plan.objectives, "constraints": plan.constraints,
             "missing_information": plan.missing_information, "planner": plan.planner, "created_at": plan.created_at,
+            # "ai" = an AI model planned (and may run the agent loop); "rules" = the offline keyword planner
+            "mode": "ai" if plan.planner.startswith("ai:") else "rules",
         },
         "steps": [{
             "id": s.id, "order": s.order_index + 1, "title": s.title, "description": s.description, "skill": s.skill,

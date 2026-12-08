@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.models import ActivityLog, ApprovalRequest, Job
 from app.services.alerts import compute_project_alerts
 
-ACTIVE_STATUSES = ("planning", "in_progress", "waiting_approval", "waiting_response", "paused", "blocked")
+ACTIVE_STATUSES = ("planning", "in_progress", "waiting_approval", "waiting_response", "waiting_input", "paused", "blocked")
 
 
 def build_dashboard(db: Session, project_id: str) -> dict:

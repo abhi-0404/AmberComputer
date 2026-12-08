@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
+import { inlineTokens } from "../../lib/inlineMarkdown";
 
 /** Tiny, safe Markdown renderer for Amber's reports (headings, quotes, bullets,
  *  **bold**, _italic_). It builds React elements - never raw HTML - so text
  *  from documents can't inject scripts. */
 function inline(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*|_[^_]+_)/g).map((part, i) => {
-    if (part.startsWith("**") && part.endsWith("**")) return <strong key={i} className="text-ink">{part.slice(2, -2)}</strong>;
-    if (part.startsWith("_") && part.endsWith("_") && part.length > 2) return <em key={i} className="text-muted">{part.slice(1, -1)}</em>;
-    return part;
-  });
+  return inlineTokens(text).map((t, i) =>
+    t.kind === "bold" ? <strong key={i} className="text-ink">{t.text}</strong>
+      : t.kind === "italic" ? <em key={i} className="text-muted">{t.text}</em>
+        : t.text);
 }
 
 export function Markdown({ source }: { source: string }) {

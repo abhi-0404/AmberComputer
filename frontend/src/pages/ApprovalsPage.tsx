@@ -2,6 +2,7 @@ import { ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import { ApprovalCard } from "../components/approvals/ApprovalCard";
+import { QuestionCard } from "../components/questions/QuestionCard";
 import { Card } from "../components/ui/Card";
 import { EmptyState, ErrorState, LoadingState } from "../components/ui/States";
 import { useApi } from "../lib/useApi";
@@ -16,6 +17,7 @@ const TABS = [
 export default function ApprovalsPage() {
   const [tab, setTab] = useState("pending");
   const { data, error, loading, reload } = useApi(() => api.approvals(tab), [tab]);
+  const { data: questions, reload: reloadQuestions } = useApi(() => api.questions("pending"), []);
 
   return (
     <div className="space-y-6">
@@ -26,6 +28,14 @@ export default function ApprovalsPage() {
           then approve or reject. Your decision is checked again on the server before anything happens.
         </p>
       </div>
+
+      {questions && questions.length > 0 && (
+        <section className="space-y-3" aria-label="Questions from Amber">
+          <h2 className="text-sm font-semibold">Questions from Amber ({questions.length})</h2>
+          <p className="text-xs text-muted">Amber was not sure enough to continue these jobs, so it stopped and asked.</p>
+          {questions.map((q) => <QuestionCard key={q.id} q={q} onAnswered={() => { reloadQuestions(); reload(); }} />)}
+        </section>
+      )}
 
       <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0" role="tablist">
         <div className="flex w-max gap-2">

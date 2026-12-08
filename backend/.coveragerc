@@ -1,0 +1,10 @@
+# Coverage settings, used by:  .\run-tests.cmd --cov
+# fail_under = the baseline measured in Phase 0 (84%). If new code arrives without
+# tests and coverage drops below it, the run fails. Raise it as phases add tests.
+[run]
+source = app
+
+[report]
+fail_under = 84
+skip_covered = true
+show_missing = true

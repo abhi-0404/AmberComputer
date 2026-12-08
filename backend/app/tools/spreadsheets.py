@@ -8,6 +8,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import clock
 from app.models import Submittal
 from app.tools.runner import tool
 
@@ -27,7 +28,7 @@ def _row(s: Submittal, today: date) -> dict:
 
 @tool("read_submittal_tracker", "Read every row of the submittal tracker", "spreadsheet")
 def read_submittal_tracker(db: Session, project_id: str) -> dict:
-    today = date.today()
+    today = clock.today(db)
     rows = [_row(s, today) for s in db.scalars(
         select(Submittal).where(Submittal.project_id == project_id).order_by(Submittal.number))]
     return {"rows": rows, "source": TRACKER_SOURCE,

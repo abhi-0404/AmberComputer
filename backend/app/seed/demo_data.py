@@ -9,6 +9,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.clock import calendar_today
 from app.models import (
     DeliveryRecord, EmailMessage, Project, ProjectDocument, PurchaseOrder,
     Quotation, ScheduleActivity, Submittal, User, Vendor,
@@ -30,7 +31,7 @@ def seed_demo_data(db: Session) -> bool:
     if db.scalar(select(Project).where(Project.code == "ALPHA")):
         return False
 
-    today = date.today()
+    today = calendar_today()
 
     db.add(User(id="usr_demo", name="Alex Morgan", email="pm@demo.ambercomputer.local", role="Project Manager"))
 
@@ -78,18 +79,23 @@ def seed_demo_data(db: Session) -> bool:
             id="doc_spec_262300", project_id=project.id, filename="Spec_26-23-00_LV_Switchgear.pdf",
             title="Specification 26 23 00 - Low-Voltage Switchgear", doc_type="specification", file_format="pdf",
             content_text=(
-                "SECTION 26 23 00 LOW-VOLTAGE SWITCHGEAR. 2.1 Ratings: 415 V, 3-phase, 50 Hz. "
+                "SECTION 26 23 00 LOW-VOLTAGE SWITCHGEAR. PART 2 PRODUCTS. 2.1 Ratings: 415 V, 3-phase, 50 Hz. "
                 "Main busbar 4000 A minimum. Short-circuit withstand 65 kA for 1 s. Form of separation 4b. "
                 "Enclosure IP54 minimum. Type-tested to IEC 61439-2. Incomers: ACB with ground-fault protection. "
-                "Metering: class 0.5S multifunction meters on all incomers. Warranty: 24 months minimum. "
+                "Metering: class 0.5S multifunction meters on all incomers."
+                "\f"
+                "PART 3 COMMERCIAL. Warranty: 24 months minimum. "
                 "Delivery: required on site no later than 14 weeks after purchase order. Budget: USD 420,000."
             ), tags=["electrical", "switchgear"], size_bytes=184_220, **DEMO),
         "quote_voltline": ProjectDocument(
             id="doc_quote_voltline", project_id=project.id, filename="Voltline_Quote_VQ-2291.pdf",
             title="Voltline quotation VQ-2291 - LV Switchgear", doc_type="quotation", file_format="pdf",
             content_text=(
-                "Quotation VQ-2291. Main LV switchgear 415 V, busbar 4000 A, 65 kA/1 s, Form 4b, IP54, "
-                "IEC 61439-2 type tested. Price USD 398,500. Lead time 12 weeks. Warranty 24 months. Valid 45 days."
+                # the compliant bid states every rating the spec asks for - incl. 3-phase (AmberBench found it missing)
+                "Quotation VQ-2291. Main LV switchgear 415 V, 3-phase, 50 Hz, busbar 4000 A, 65 kA/1 s, Form 4b, IP54, "
+                "IEC 61439-2 type tested. Metering class 0.5S on all incomers. Price USD 398,500. "
+                "Lead time 12 weeks after approval of general arrangement drawings. "
+                "Warranty 24 months. Valid 45 days."
             ), tags=["quotation", "switchgear"], size_bytes=96_410, **DEMO),
         "quote_meridian": ProjectDocument(
             id="doc_quote_meridian", project_id=project.id, filename="Meridian_Offer_MPS-7781.pdf",
@@ -123,6 +129,36 @@ def seed_demo_data(db: Session) -> bool:
             title="Sprinkler hydraulic calculations", doc_type="submittal", file_format="pdf",
             content_text="Hydraulic calculations for wet-pipe sprinkler zones 1-6 per NFPA 13.",
             tags=["fire", "submittal"], size_bytes=640_000, **DEMO),
+        # Two specs from OTHER trades: the same reader must handle them (no switchgear-only rules).
+        "spec_chiller": ProjectDocument(
+            id="doc_spec_236426", project_id=project.id, filename="Spec_23-64-26_Centrifugal_Chillers.pdf",
+            title="Specification 23 64 26 - Water-Cooled Centrifugal Chillers", doc_type="specification",
+            file_format="pdf",
+            content_text=(
+                "SECTION 23 64 26 WATER-COOLED CENTRIFUGAL CHILLERS. PART 1 GENERAL. 1.1 Scope: two water-cooled "
+                "centrifugal chillers for the central plant. 1.2 Submittals: product data, certified ratings and "
+                "sound data. 1.3 Warranty: 5 years parts and labour on the compressor, minimum."
+                "\f"
+                "PART 2 PRODUCTS. 2.1 Capacity: each chiller shall deliver not less than 1,200 kW of cooling at "
+                "design conditions. 2.2 Full-load efficiency: COP not less than 6.1. 2.3 Electrical supply: "
+                "400 V, 3-phase, 50 Hz. 2.4 Sound pressure level shall not exceed 85 dBA at 1 m. "
+                "2.5 Performance rated in accordance with AHRI 550/590."
+                "\f"
+                "PART 3 EXECUTION. 3.1 Delivery to site within 20 weeks of order. "
+                "3.2 Evaporator water pressure drop: maximum 60 kPa. 3.3 Budget: USD 610,000 per chiller."
+            ), tags=["hvac", "chiller"], size_bytes=212_400, **DEMO),
+        "tx_datasheet": ProjectDocument(
+            id="doc_tx_datasheet", project_id=project.id, filename="TX-01_Transformer_Datasheet.pdf",
+            title="Transformer TX-01 datasheet - 2500 kVA cast resin", doc_type="specification", file_format="pdf",
+            content_text=(
+                "TRANSFORMER DATASHEET TX-01. Cast-resin dry-type distribution transformer. "
+                "Rated power: 2500 kVA. Primary voltage: 11 kV. Secondary voltage: 415 V. Frequency: 50 Hz. "
+                "Vector group: Dyn11. Impedance: 6 %."
+                "\f"
+                "Losses and noise. No-load losses: not more than 4.3 kW. Load losses at 120 °C: not more than 21 kW. "
+                "Sound level: maximum 70 dBA. Enclosure IP31 minimum. Tested to IEC 60076-11. "
+                "Delivery within 16 weeks of order. Warranty: 36 months minimum."
+            ), tags=["electrical", "transformer"], size_bytes=98_700, **DEMO),
     }
     db.add_all(docs.values())
     db.flush()
@@ -259,4 +295,6 @@ def seed_demo_data(db: Session) -> bool:
     # Turn the demo documents into real files read by the real parsers.
     from app.seed.demo_files import materialize_demo_files
     materialize_demo_files(db, project.id)
+    from app.seed.history import ensure_world_data  # Phase 6: delegate approver + synthetic delivery history
+    ensure_world_data(db)
     return True

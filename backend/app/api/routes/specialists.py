@@ -23,6 +23,7 @@ def list_specialists(db: Session = Depends(get_db)) -> list[dict]:
         last_job = db.get(Job, last.job_id) if last else None
         out.append({
             "key": key, "name": s.name, "purpose": s.purpose, "capabilities": s.capabilities,
+            "remote": s.remote, "contract": s.contract,
             "skills": [{"key": k.key, "title": k.title} for k in SKILLS.values() if k.specialist == key],
             "status": "working" if running else "idle",
             "jobs_handled": jobs_handled,

@@ -18,8 +18,8 @@ DEMO_DIR = UPLOAD_DIR / "demo"
 def _pdf(path: Path, title: str, body: str) -> None:
     from app.services.pdf_writer import text_pdf
 
-    # title, then the body with one sentence per line (easier to read)
-    path.write_bytes(text_pdf([(title, 15), (body.replace(". ", ".\n"), 10.5)]))
+    # title, then the body with one sentence per line (easier to read); "\f" starts a new page
+    path.write_bytes(text_pdf([(title, 15), (body.replace(". ", ".\n").replace("\f", "\n\f\n"), 10.5)]))
 
 
 def _xlsx(path: Path, sheet: str, header: list[str], rows: list[list]) -> None:

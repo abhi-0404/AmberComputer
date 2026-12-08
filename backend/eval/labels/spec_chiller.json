@@ -1,0 +1,16 @@
+{
+  "document_id": "doc_spec_236426",
+  "about": "Hand-labelled answer key for the chiller specification (3 pages).",
+  "requirements": [
+    {"label": "Compressor warranty", "operator": ">=", "value": 5, "unit": "years", "page": 1, "quote": "Warranty: 5 years parts and labour on the compressor"},
+    {"label": "Cooling capacity", "operator": ">=", "value": 1200, "unit": "kW", "page": 2, "quote": "not less than 1,200 kW of cooling"},
+    {"label": "Full-load COP", "operator": ">=", "value": 6.1, "unit": "", "page": 2, "quote": "COP not less than 6.1"},
+    {"label": "Supply voltage", "operator": "=", "value": 400, "unit": "V", "page": 2, "quote": "Electrical supply: 400 V"},
+    {"label": "Frequency", "operator": "=", "value": 50, "unit": "Hz", "page": 2, "quote": "50 Hz"},
+    {"label": "Sound pressure level", "operator": "<=", "value": 85, "unit": "dBA", "page": 2, "quote": "shall not exceed 85 dBA at 1 m"},
+    {"label": "Rated to AHRI", "operator": "yes", "value": "AHRI 550/590", "page": 2, "quote": "in accordance with AHRI 550/590"},
+    {"label": "Delivery", "operator": "<=", "value": 20, "unit": "weeks", "page": 3, "quote": "within 20 weeks of order"},
+    {"label": "Evaporator pressure drop", "operator": "<=", "value": 60, "unit": "kPa", "page": 3, "quote": "pressure drop: maximum 60 kPa"},
+    {"label": "Budget", "operator": "<=", "value": 610000, "unit": "USD", "page": 3, "quote": "Budget: USD 610,000 per chiller"}
+  ]
+}
